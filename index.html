@@ -1,0 +1,1988 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<!-- No network access at all: everything is computed in this page. -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'">
+<title>Semver Range Checker</title>
+<meta name="description" content="Explain npm version ranges such as ^1.2.3, ~0.2.3 or >=1.2.0 <2.0.0 || 3.x: what they expand to, which versions match, whether two ranges overlap, and what a package.json really allows. Follows node-semver. Runs entirely in your browser.">
+<script>
+try { var t = localStorage.getItem('semver-range-checker:theme'); if (t === 'light' || t === 'dark') document.documentElement.dataset.theme = t; } catch (e) {}
+</script>
+<style>
+:root{
+  color-scheme:light;
+  --page:#f6f6f4;--card:#fff;--well:#f1f1ee;--border:#e3e3e0;--text:#191919;--muted:#666;--accent:#257de0;--accent-bg:#e6f0fc;
+  --bad:#b3261e;--bad-bg:#fdecea;--warn:#8a5a00;--warn-bg:#fff4d6;--ok:#0b6b2a;--ok-bg:#e7f5ea;--skip:#8a8a85;
+  --sans:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;--mono:ui-monospace,"SF Mono",Menlo,Consolas,monospace;
+}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){
+  color-scheme:dark;--page:#111;--card:#191919;--well:#222;--border:#2e2e2e;--text:#f2f2f2;--muted:#a3a3a3;--accent:#5aa2f0;--accent-bg:#16263a;
+  --bad:#ff8a80;--bad-bg:#3a1a18;--warn:#ffcc4d;--warn-bg:#3a2f10;--ok:#7ddc95;--ok-bg:#15301c;--skip:#6f6f6f;
+}}
+:root[data-theme="dark"]{
+  color-scheme:dark;--page:#111;--card:#191919;--well:#222;--border:#2e2e2e;--text:#f2f2f2;--muted:#a3a3a3;--accent:#5aa2f0;--accent-bg:#16263a;
+  --bad:#ff8a80;--bad-bg:#3a1a18;--warn:#ffcc4d;--warn-bg:#3a2f10;--ok:#7ddc95;--ok-bg:#15301c;--skip:#6f6f6f;
+}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--page);color:var(--text);font:15px/1.5 var(--sans);overflow-x:clip}
+button,input,select,textarea{font:inherit;color:inherit}
+:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+main{max-width:1000px;margin:0 auto;padding:40px 16px 80px}
+header{display:flex;justify-content:space-between;gap:16px;align-items:flex-start}
+h1{font-size:30px;margin:0 0 6px;letter-spacing:-.01em}
+.lede{color:var(--muted);margin:0;max-width:66ch}
+.iconbtn{flex:none;width:36px;height:36px;border-radius:10px;border:1px solid var(--border);background:var(--card);cursor:pointer;display:grid;place-items:center}
+.iconbtn:hover{background:var(--well)}
+.btn{border:1px solid var(--border);background:var(--card);border-radius:8px;padding:6px 12px;cursor:pointer;font-size:14px}
+.btn:hover{background:var(--well)}
+.btn.sm{padding:2px 9px;font-size:13px}
+.btn[aria-pressed="true"]{background:var(--accent-bg);border-color:var(--accent)}
+.bar{display:flex;flex-wrap:wrap;gap:8px 12px;align-items:center;margin-top:20px}
+.bar select{border:1px solid var(--border);border-radius:8px;background:var(--card);padding:5px 8px;font-size:14px;max-width:100%}
+.privacy{display:inline-flex;align-items:center;gap:6px;color:var(--muted);font-size:13px;margin-left:auto}
+.privacy svg{color:var(--ok);flex:none}
+.panel{background:var(--card);border:1px solid var(--border);border-radius:12px;padding:12px 14px;margin-top:12px}
+label.f{display:block;font-size:12px;color:var(--muted);margin:8px 0 3px}
+label.f:first-child{margin-top:0}
+input.t,textarea{width:100%;border:1px solid var(--border);border-radius:8px;background:var(--page);padding:6px 9px;font:13px var(--mono)}
+input.big{font-size:16px;padding:9px 11px}
+textarea{min-height:150px;resize:vertical;line-height:1.45}
+.row2{display:grid;grid-template-columns:1fr 1fr;gap:8px 12px}
+@media (max-width:640px){.row2{grid-template-columns:1fr}}
+.check{display:inline-flex;gap:6px;align-items:baseline;font-size:13px;cursor:pointer}
+.check input{flex:none;transform:translateY(2px)}
+.opts{display:flex;flex-wrap:wrap;gap:6px 16px;margin-top:10px;color:var(--muted)}
+.verdict{margin-top:20px;border-radius:14px;padding:16px 18px;border:1px solid var(--border);background:var(--card)}
+.verdict.ok{background:var(--ok-bg);border-color:transparent}
+.verdict.bad{background:var(--bad-bg);border-color:transparent}
+.verdict.warn{background:var(--warn-bg);border-color:transparent}
+.verdict h2{margin:0;font-size:20px;overflow-wrap:anywhere}
+.verdict.ok h2{color:var(--ok)}
+.verdict.bad h2{color:var(--bad)}
+.verdict.warn h2{color:var(--warn)}
+.verdict p{margin:6px 0 0;overflow-wrap:anywhere}
+.norm{margin-top:10px;background:var(--card);border:1px solid var(--border);border-left:4px solid var(--accent);border-radius:8px;padding:8px 12px;font:13px/1.5 var(--mono);overflow-wrap:anywhere}
+.norm span{font-family:var(--sans);color:var(--muted);font-size:12px;display:block}
+h2.sec{font-size:15px;margin:28px 0 10px}
+.steps{list-style:none;margin:0;padding:0;display:grid;gap:6px}
+.step{display:flex;gap:12px;align-items:flex-start;background:var(--card);border:1px solid var(--border);border-radius:10px;padding:9px 12px}
+.step .ic{flex:none;width:22px;height:22px;border-radius:50%;display:grid;place-items:center;font:700 12px var(--sans);color:#fff;margin-top:1px;background:var(--accent)}
+.step.bad .ic{background:var(--bad)}
+.step.skip .ic{background:var(--skip)}
+.step .ph{font:600 11px var(--sans);color:var(--muted);text-transform:uppercase;letter-spacing:.04em}
+.step .tt{font:600 14px var(--mono);overflow-wrap:anywhere}
+.step .dd{color:var(--muted);font-size:14px;margin-top:2px;overflow-wrap:anywhere}
+code{font:13px var(--mono);overflow-wrap:anywhere}
+.tabs{display:flex;gap:2px;border-bottom:1px solid var(--border);margin-top:18px;flex-wrap:wrap}
+.tabs button{border:0;background:none;padding:6px 12px 8px;cursor:pointer;font-size:14px;color:var(--muted);border-bottom:2px solid transparent;margin-bottom:-1px}
+.tabs button[aria-selected="true"]{color:var(--text);border-bottom-color:var(--accent);font-weight:600}
+.notes{display:grid;gap:6px}
+.note{background:var(--card);border:1px solid var(--border);border-radius:10px;padding:8px 12px;font-size:14px;overflow-wrap:anywhere}
+.note b{display:block}
+.note.warn{border-left:4px solid var(--warn)}
+.note.bad{border-left:4px solid var(--bad)}
+.chip{display:inline-block;font:12px var(--mono);padding:2px 8px;border-radius:6px;background:var(--well);overflow-wrap:anywhere}
+.chip.y{background:var(--ok-bg);color:var(--ok)}
+.chip.n{background:var(--bad-bg);color:var(--bad)}
+.chip.w{background:var(--warn-bg);color:var(--warn)}
+.chip.a{background:var(--accent-bg);color:var(--accent)}
+.facts{display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:8px;margin-top:12px}
+.fact{background:var(--card);border:1px solid var(--border);border-radius:10px;padding:8px 12px}
+.fact .k{font-size:12px;color:var(--muted)}
+.fact .v{font:600 15px var(--mono);overflow-wrap:anywhere}
+.fact .d{font-size:13px;color:var(--muted);overflow-wrap:anywhere}
+.nlwrap{overflow-x:auto;background:var(--card);border:1px solid var(--border);border-radius:10px;padding:6px 4px}
+.nl{display:block}
+.nl text{font:11px var(--mono);fill:var(--muted)}
+.nl .rl{font:600 11px var(--mono);fill:var(--text)}
+.nl .axis{stroke:var(--muted);stroke-width:1}
+.nl .guide{stroke:var(--border);stroke-width:1}
+.nl .bar{stroke:var(--accent);stroke-width:6;stroke-linecap:butt}
+.nl .dot{fill:var(--accent);stroke:var(--accent);stroke-width:2}
+.nl .dot.open{fill:var(--card)}
+.nl .arrow{fill:var(--accent)}
+.nl .row2c .bar{stroke:var(--ok)}
+.nl .row2c .dot{fill:var(--ok);stroke:var(--ok)}
+.nl .row2c .dot.open{fill:var(--card)}
+.nl .row2c .arrow{fill:var(--ok)}
+.nl .none{fill:var(--bad)}
+.vlist{list-style:none;margin:0;padding:0;background:var(--card);border:1px solid var(--border);border-radius:10px}
+.vlist li{display:flex;flex-wrap:wrap;gap:4px 12px;align-items:baseline;padding:5px 12px;border-top:1px solid var(--border);font-size:13px}
+.vlist li:first-child{border-top:0}
+.vlist .ver{font:600 13px var(--mono);min-width:130px;overflow-wrap:anywhere}
+.vlist .why{color:var(--muted);overflow-wrap:anywhere;flex:1 1 220px}
+.filter{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:8px;align-items:center}
+.tbl{background:var(--card);border:1px solid var(--border);border-radius:10px}
+.trow{display:grid;grid-template-columns:minmax(0,1.2fr) minmax(0,1.1fr) 92px minmax(0,2.4fr);gap:4px 12px;padding:8px 12px;border-top:1px solid var(--border);font-size:13px;align-items:start}
+.trow:first-child{border-top:0}
+.trow.head{font-size:12px;color:var(--muted);font-weight:600}
+.trow > div{overflow-wrap:anywhere}
+.trow .nm{font:600 13px var(--mono)}
+.trow .sp{font:13px var(--mono)}
+.trow .al{color:var(--muted)}
+.trow ul{margin:4px 0 0;padding-left:18px}
+.trow li.warn{color:var(--warn)}
+.trow li.bad{color:var(--bad)}
+.blk{font:600 12px var(--sans);color:var(--muted);text-transform:uppercase;letter-spacing:.04em;margin:16px 0 6px}
+@media (max-width:700px){.trow{grid-template-columns:1fr 1fr}.trow .c4{grid-column:1/-1}.trow.head{display:none}}
+.cmp{list-style:none;margin:0;padding:0;display:grid;gap:0}
+.cmp .v{background:var(--card);border:1px solid var(--border);border-radius:8px;padding:5px 12px;font:600 13px var(--mono);overflow-wrap:anywhere}
+.cmp .r{padding:3px 12px 3px 26px;color:var(--muted);font-size:13px;position:relative;overflow-wrap:anywhere}
+.cmp .r::before{content:"";position:absolute;left:14px;top:0;bottom:0;border-left:2px solid var(--border)}
+.cmp .r b{color:var(--text);font-family:var(--mono)}
+.hint{font-size:12px;color:var(--muted);margin:6px 0 0}
+footer{margin-top:48px;color:var(--muted);font-size:13px;display:flex;flex-wrap:wrap;gap:8px 20px;justify-content:space-between}
+footer a{color:var(--muted)}
+[hidden]{display:none!important}
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <div>
+      <h1>Semver Range Checker</h1>
+      <p class="lede">Type an npm version range such as <code>^1.2.3</code> and see what it really allows: the comparators it expands to, which versions match, whether two ranges can agree, and what a package.json lets in. Follows node-semver, the parser npm, pnpm and Yarn use.</p>
+    </div>
+    <button class="iconbtn" id="theme" type="button" aria-label="Switch to dark theme">
+      <svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></svg>
+    </button>
+  </header>
+
+  <div class="bar">
+    <label for="sample" style="font-size:14px">Try a sample:</label>
+    <select id="sample"><option value="">Choose…</option></select>
+    <button class="btn" id="reset" type="button">Clear</button>
+    <span class="privacy"><svg width="14" height="14" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 1.5 2.5 3.8v3.9c0 3.2 2.3 5.9 5.5 6.8 3.2-.9 5.5-3.6 5.5-6.8V3.8z" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/><path d="m5.6 8 1.7 1.7 3.2-3.4" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>Nothing is sent anywhere. This page cannot make network requests.</span>
+  </div>
+
+  <div class="tabs" role="tablist" id="tabs" aria-label="Mode">
+    <button type="button" role="tab" id="tab-explain" aria-controls="p-explain" data-mode="explain">Explain a range</button>
+    <button type="button" role="tab" id="tab-match" aria-controls="p-match" data-mode="match">Which versions match</button>
+    <button type="button" role="tab" id="tab-compare" aria-controls="p-compare" data-mode="compare">Compare versions</button>
+    <button type="button" role="tab" id="tab-two" aria-controls="p-two" data-mode="two">Two ranges</button>
+    <button type="button" role="tab" id="tab-pkg" aria-controls="p-pkg" data-mode="pkg">package.json check</button>
+    <button type="button" role="tab" id="tab-bump" aria-controls="p-bump" data-mode="bump">Bump helper</button>
+  </div>
+
+  <section class="panel" id="p-explain" role="tabpanel" aria-labelledby="tab-explain">
+    <label class="f" for="eRange">Range or dependency spec</label>
+    <input class="t big" id="eRange" placeholder="^1.2.3" spellcheck="false" autocomplete="off" autocapitalize="off">
+  </section>
+
+  <section class="panel" id="p-match" role="tabpanel" aria-labelledby="tab-match" hidden>
+    <label class="f" for="mRange">Range</label>
+    <input class="t big" id="mRange" placeholder="^2.1.0" spellcheck="false" autocomplete="off" autocapitalize="off">
+    <label class="f" for="mList">Versions: one per line, the JSON from <code>npm view &lt;pkg&gt; versions --json</code>, or a pasted table</label>
+    <textarea id="mList" spellcheck="false" placeholder="2.0.4&#10;2.1.0&#10;2.2.0-beta.1&#10;2.2.0&#10;3.0.0"></textarea>
+  </section>
+
+  <section class="panel" id="p-compare" role="tabpanel" aria-labelledby="tab-compare" hidden>
+    <label class="f" for="cList">Versions to sort and compare</label>
+    <textarea id="cList" spellcheck="false" placeholder="1.0.0&#10;1.0.0-rc.1&#10;1.0.0-alpha.10&#10;1.0.0-alpha.9"></textarea>
+  </section>
+
+  <section class="panel" id="p-two" role="tabpanel" aria-labelledby="tab-two" hidden>
+    <div class="row2">
+      <div><label class="f" for="aRange">Range A (for example what a plugin asks for as a peer)</label>
+        <input class="t big" id="aRange" placeholder="^17.0.0 || ^18.0.0" spellcheck="false" autocomplete="off" autocapitalize="off"></div>
+      <div><label class="f" for="bRange">Range B (for example what your app depends on)</label>
+        <input class="t big" id="bRange" placeholder="^18.2.0" spellcheck="false" autocomplete="off" autocapitalize="off"></div>
+    </div>
+  </section>
+
+  <section class="panel" id="p-pkg" role="tabpanel" aria-labelledby="tab-pkg" hidden>
+    <label class="f" for="pkg">A whole package.json, or just a dependencies, peerDependencies or overrides block</label>
+    <textarea id="pkg" spellcheck="false" style="min-height:220px" placeholder="{&#10;  &quot;dependencies&quot;: {&#10;    &quot;example-lib&quot;: &quot;^1.2.3&quot;&#10;  }&#10;}"></textarea>
+  </section>
+
+  <section class="panel" id="p-bump" role="tabpanel" aria-labelledby="tab-bump" hidden>
+    <div class="row2">
+      <div><label class="f" for="bVer">Current version</label>
+        <input class="t big" id="bVer" placeholder="1.4.2" spellcheck="false" autocomplete="off" autocapitalize="off"></div>
+      <div><label class="f" for="bPre">Prerelease identifier (optional, like beta or rc)</label>
+        <input class="t big" id="bPre" placeholder="beta" spellcheck="false" autocomplete="off" autocapitalize="off"></div>
+    </div>
+  </section>
+
+  <div class="opts" id="opts">
+    <label class="check"><input type="checkbox" id="optPre"><span>includePrerelease: let prerelease versions match like any other</span></label>
+    <label class="check"><input type="checkbox" id="optLoose"><span>loose: accept sloppy input such as <code>1.2.3beta</code> or <code>=1.2.3</code></span></label>
+  </div>
+
+  <div id="out" aria-live="polite"></div>
+
+  <footer>
+    <span>Semver Range Checker · one HTML file, MIT licensed · part of <a href="https://thiraphat-ps-dev.github.io/thira-tools/">Thira Tools</a></span>
+    <a href="https://github.com/thiraphat-ps-dev/semver-range-checker">Source</a>
+  </footer>
+</main>
+
+<script>
+(function () {
+'use strict';
+
+/* ==== CORE START ==== */
+/*
+ * Semver logic. Written for this page as a port of the algorithms in node-semver
+ * (https://github.com/npm/node-semver), checked differentially against semver 7.8.5
+ * and 7.8.6. The regular expressions and the desugaring rules follow that package on
+ * purpose, so that this page gives the same answers npm does. node-semver's notice:
+ *
+ * The ISC License
+ * Copyright (c) Isaac Z. Schlueter and Contributors
+ *
+ * Permission to use, copy, modify, and/or distribute this software for any
+ * purpose with or without fee is hereby granted, provided that the above
+ * copyright notice and this permission notice appear in all copies.
+ *
+ * THE SOFTWARE IS PROVIDED "AS IS" AND THE AUTHOR DISCLAIMS ALL WARRANTIES
+ * WITH REGARD TO THIS SOFTWARE INCLUDING ALL IMPLIED WARRANTIES OF
+ * MERCHANTABILITY AND FITNESS. IN NO EVENT SHALL THE AUTHOR BE LIABLE FOR
+ * ANY SPECIAL, DIRECT, INDIRECT, OR CONSEQUENTIAL DAMAGES OR ANY DAMAGES
+ * WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR PROFITS, WHETHER IN AN
+ * ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF OR
+ * IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
+ */
+var SV = (function () {
+  var MAX_LENGTH = 256, MAX_SAFE_INTEGER = 9007199254740991, MAX_COMP = 16, MAX_BUILD = MAX_LENGTH - 6;
+  var LDN = '[a-zA-Z0-9-]';
+  var src = {}, re = {};
+  var SAFE = [['\\s', 1], ['\\d', MAX_LENGTH], [LDN, MAX_BUILD]];
+  function makeSafe(v) {
+    SAFE.forEach(function (p) { v = v.split(p[0] + '*').join(p[0] + '{0,' + p[1] + '}').split(p[0] + '+').join(p[0] + '{1,' + p[1] + '}'); });
+    return v;
+  }
+  function T(name, value, g) { src[name] = value; re[name] = new RegExp(makeSafe(value), g ? 'g' : undefined); }
+
+  T('NUM', '0|[1-9]\\d*');
+  T('NUML', '\\d+');
+  T('NONNUM', '\\d*[a-zA-Z-]' + LDN + '*');
+  T('MAIN', '(' + src.NUM + ')\\.(' + src.NUM + ')\\.(' + src.NUM + ')');
+  T('MAINL', '(' + src.NUML + ')\\.(' + src.NUML + ')\\.(' + src.NUML + ')');
+  T('PREID', '(?:' + src.NONNUM + '|' + src.NUM + ')');
+  T('PREIDL', '(?:' + src.NONNUM + '|' + src.NUML + ')');
+  T('PRE', '(?:-(' + src.PREID + '(?:\\.' + src.PREID + ')*))');
+  T('PREL', '(?:-?(' + src.PREIDL + '(?:\\.' + src.PREIDL + ')*))');
+  T('BUILDID', LDN + '+');
+  T('BUILD', '(?:\\+(' + src.BUILDID + '(?:\\.' + src.BUILDID + ')*))');
+  T('FULLPLAIN', 'v?' + src.MAIN + src.PRE + '?' + src.BUILD + '?');
+  T('FULL', '^' + src.FULLPLAIN + '$');
+  T('LOOSEPLAIN', '[v=\\s]*' + src.MAINL + src.PREL + '?' + src.BUILD + '?');
+  T('LOOSE', '^' + src.LOOSEPLAIN + '$');
+  T('GTLT', '((?:<|>)?=?)');
+  T('XIDL', src.NUML + '|x|X|\\*');
+  T('XID', src.NUM + '|x|X|\\*');
+  T('XPLAIN', '[v=\\s]*(' + src.XID + ')(?:\\.(' + src.XID + ')(?:\\.(' + src.XID + ')(?:' + src.PRE + ')?' + src.BUILD + '?)?)?');
+  T('XPLAINL', '[v=\\s]*(' + src.XIDL + ')(?:\\.(' + src.XIDL + ')(?:\\.(' + src.XIDL + ')(?:' + src.PREL + ')?' + src.BUILD + '?)?)?');
+  T('XRANGE', '^' + src.GTLT + '\\s*' + src.XPLAIN + '$');
+  T('XRANGEL', '^' + src.GTLT + '\\s*' + src.XPLAINL + '$');
+  T('COERCEPLAIN', '(^|[^\\d])(\\d{1,' + MAX_COMP + '})(?:\\.(\\d{1,' + MAX_COMP + '}))?(?:\\.(\\d{1,' + MAX_COMP + '}))?');
+  T('COERCE', src.COERCEPLAIN + '(?:$|[^\\d])');
+  T('COERCEFULL', src.COERCEPLAIN + '(?:' + src.PRE + ')?(?:' + src.BUILD + ')?(?:$|[^\\d])');
+  T('COERCERTL', src.COERCE, true);
+  T('COERCERTLFULL', src.COERCEFULL, true);
+  T('LONETILDE', '(?:~>?)');
+  T('TILDETRIM', '(\\s*)' + src.LONETILDE + '\\s+', true);
+  T('TILDE', '^' + src.LONETILDE + src.XPLAIN + '$');
+  T('TILDEL', '^' + src.LONETILDE + src.XPLAINL + '$');
+  T('LONECARET', '(?:\\^)');
+  T('CARETTRIM', '(\\s*)' + src.LONECARET + '\\s+', true);
+  T('CARET', '^' + src.LONECARET + src.XPLAIN + '$');
+  T('CARETL', '^' + src.LONECARET + src.XPLAINL + '$');
+  T('COMPL', '^' + src.GTLT + '\\s*(' + src.LOOSEPLAIN + ')$|^$');
+  T('COMP', '^' + src.GTLT + '\\s*(' + src.FULLPLAIN + ')$|^$');
+  T('COMPTRIM', '(\\s*)' + src.GTLT + '\\s*(' + src.LOOSEPLAIN + '|' + src.XPLAIN + ')', true);
+  T('HYPHEN', '^\\s*(' + src.XPLAIN + ')\\s+-\\s+(' + src.XPLAIN + ')\\s*$');
+  T('HYPHENL', '^\\s*(' + src.XPLAINL + ')\\s+-\\s+(' + src.XPLAINL + ')\\s*$');
+  T('STAR', '(<|>)?=?\\s*\\*');
+  T('GTE0', '^\\s*>=\\s*0\\.0\\.0\\s*$');
+  T('GTE0PRE', '^\\s*>=\\s*0\\.0\\.0-0\\s*$');
+  var BUILDSTRIP = new RegExp(src.BUILD, 'g');
+
+  var LOOSE_OPT = { loose: true }, EMPTY_OPT = {};
+  function parseOptions(o) { if (!o) return EMPTY_OPT; if (typeof o !== 'object') return LOOSE_OPT; return o; }
+
+  var NUMERIC = /^[0-9]+$/;
+  function compareIdentifiers(a, b) {
+    if (typeof a === 'number' && typeof b === 'number') return a === b ? 0 : a < b ? -1 : 1;
+    var anum = NUMERIC.test(a), bnum = NUMERIC.test(b);
+    if (anum && bnum) { a = +a; b = +b; }
+    return a === b ? 0 : (anum && !bnum) ? -1 : (bnum && !anum) ? 1 : a < b ? -1 : 1;
+  }
+
+  /* ---- SemVer ---- */
+  function SemVer(version, options) {
+    options = parseOptions(options);
+    if (version instanceof SemVer) {
+      if (version.loose === !!options.loose && version.includePrerelease === !!options.includePrerelease) return version;
+      version = version.version;
+    } else if (typeof version !== 'string') {
+      throw new TypeError('Invalid version. Must be a string. Got type "' + typeof version + '".');
+    }
+    if (version.length > MAX_LENGTH) throw new TypeError('version is longer than ' + MAX_LENGTH + ' characters');
+    this.options = options;
+    this.loose = !!options.loose;
+    this.includePrerelease = !!options.includePrerelease;
+    var m = version.trim().match(options.loose ? re.LOOSE : re.FULL);
+    if (!m) throw new TypeError('Invalid Version: ' + version);
+    this.raw = version;
+    this.major = +m[1]; this.minor = +m[2]; this.patch = +m[3];
+    if (this.major > MAX_SAFE_INTEGER || this.major < 0) throw new TypeError('Invalid major version');
+    if (this.minor > MAX_SAFE_INTEGER || this.minor < 0) throw new TypeError('Invalid minor version');
+    if (this.patch > MAX_SAFE_INTEGER || this.patch < 0) throw new TypeError('Invalid patch version');
+    if (!m[4]) this.prerelease = [];
+    else this.prerelease = m[4].split('.').map(function (id) {
+      if (NUMERIC.test(id)) { var num = +id; if (num >= 0 && num < MAX_SAFE_INTEGER) return num; }
+      return id;
+    });
+    this.build = m[5] ? m[5].split('.') : [];
+    this.format();
+  }
+  SemVer.prototype.format = function () {
+    this.version = this.major + '.' + this.minor + '.' + this.patch;
+    if (this.prerelease.length) this.version += '-' + this.prerelease.join('.');
+    return this.version;
+  };
+  SemVer.prototype.toString = function () { return this.version; };
+  SemVer.prototype.compare = function (other) {
+    if (!(other instanceof SemVer)) {
+      if (typeof other === 'string' && other === this.version) return 0;
+      other = new SemVer(other, this.options);
+    }
+    if (other.version === this.version) return 0;
+    return this.compareMain(other) || this.comparePre(other);
+  };
+  SemVer.prototype.compareMain = function (other) {
+    if (!(other instanceof SemVer)) other = new SemVer(other, this.options);
+    if (this.major < other.major) return -1;
+    if (this.major > other.major) return 1;
+    if (this.minor < other.minor) return -1;
+    if (this.minor > other.minor) return 1;
+    if (this.patch < other.patch) return -1;
+    if (this.patch > other.patch) return 1;
+    return 0;
+  };
+  function cmpLists(x, y) {
+    var i = 0;
+    do {
+      var a = x[i], b = y[i];
+      if (a === undefined && b === undefined) return 0;
+      else if (b === undefined) return 1;
+      else if (a === undefined) return -1;
+      else if (a === b) continue;
+      else return compareIdentifiers(a, b);
+    } while (++i);
+  }
+  SemVer.prototype.comparePre = function (other) {
+    if (!(other instanceof SemVer)) other = new SemVer(other, this.options);
+    if (this.prerelease.length && !other.prerelease.length) return -1;
+    else if (!this.prerelease.length && other.prerelease.length) return 1;
+    else if (!this.prerelease.length && !other.prerelease.length) return 0;
+    return cmpLists(this.prerelease, other.prerelease);
+  };
+  SemVer.prototype.compareBuild = function (other) {
+    if (!(other instanceof SemVer)) other = new SemVer(other, this.options);
+    return cmpLists(this.build, other.build);
+  };
+  function isPrereleaseIdentifier(prerelease, identifier) {
+    var ids = identifier.split('.');
+    if (ids.length > prerelease.length) return false;
+    for (var i = 0; i < ids.length; i++) if (compareIdentifiers(prerelease[i], ids[i]) !== 0) return false;
+    return true;
+  }
+  SemVer.prototype.inc = function (release, identifier, identifierBase) {
+    if (release.slice(0, 3) === 'pre') {
+      if (!identifier && identifierBase === false) throw new Error('invalid increment argument: identifier is empty');
+      if (identifier) {
+        var match = ('-' + identifier).match(this.options.loose ? re.PREL : re.PRE);
+        if (!match || match[1] !== identifier) throw new Error('invalid identifier: ' + identifier);
+      }
+    }
+    switch (release) {
+      case 'premajor':
+        this.prerelease.length = 0; this.patch = 0; this.minor = 0; this.major++;
+        this.inc('pre', identifier, identifierBase); break;
+      case 'preminor':
+        this.prerelease.length = 0; this.patch = 0; this.minor++;
+        this.inc('pre', identifier, identifierBase); break;
+      case 'prepatch':
+        this.prerelease.length = 0;
+        this.inc('patch', identifier, identifierBase);
+        this.inc('pre', identifier, identifierBase); break;
+      case 'prerelease':
+        if (this.prerelease.length === 0) this.inc('patch', identifier, identifierBase);
+        this.inc('pre', identifier, identifierBase); break;
+      case 'release':
+        if (this.prerelease.length === 0) throw new Error('version ' + this.raw + ' is not a prerelease');
+        this.prerelease.length = 0; break;
+      case 'major':
+        if (this.minor !== 0 || this.patch !== 0 || this.prerelease.length === 0) this.major++;
+        this.minor = 0; this.patch = 0; this.prerelease = []; break;
+      case 'minor':
+        if (this.patch !== 0 || this.prerelease.length === 0) this.minor++;
+        this.patch = 0; this.prerelease = []; break;
+      case 'patch':
+        if (this.prerelease.length === 0) this.patch++;
+        this.prerelease = []; break;
+      case 'pre': {
+        var base = Number(identifierBase) ? 1 : 0;
+        if (this.prerelease.length === 0) this.prerelease = [base];
+        else {
+          var i = this.prerelease.length;
+          while (--i >= 0) {
+            if (typeof this.prerelease[i] === 'number') { this.prerelease[i]++; i = -2; }
+          }
+          if (i === -1) {
+            if (identifier === this.prerelease.join('.') && identifierBase === false) throw new Error('invalid increment argument: identifier already exists');
+            this.prerelease.push(base);
+          }
+        }
+        if (identifier) {
+          var prerelease = [identifier, base];
+          if (identifierBase === false) prerelease = [identifier];
+          if (isPrereleaseIdentifier(this.prerelease, identifier)) {
+            var prereleaseBase = this.prerelease[identifier.split('.').length];
+            if (isNaN(prereleaseBase)) this.prerelease = prerelease;
+          } else this.prerelease = prerelease;
+        }
+        break;
+      }
+      default:
+        throw new Error('invalid increment argument: ' + release);
+    }
+    this.raw = this.format();
+    if (this.build.length) this.raw += '+' + this.build.join('.');
+    return this;
+  };
+
+  /* ---- functions on versions ---- */
+  function parse(version, options) {
+    if (version instanceof SemVer) return version;
+    try { return new SemVer(version, options); } catch (e) { return null; }
+  }
+  function valid(version, options) { var v = parse(version, options); return v ? v.version : null; }
+  function clean(version, options) { var s = parse(String(version).trim().replace(/^[=v]+/, ''), options); return s ? s.version : null; }
+  function compare(a, b, loose) { return new SemVer(a, loose).compare(new SemVer(b, loose)); }
+  function rcompare(a, b, loose) { return compare(b, a, loose); }
+  function compareBuild(a, b, loose) { var A = new SemVer(a, loose), B = new SemVer(b, loose); return A.compare(B) || A.compareBuild(B); }
+  function sort(list, loose) { return list.sort(function (a, b) { return compareBuild(a, b, loose); }); }
+  function rsort(list, loose) { return list.sort(function (a, b) { return compareBuild(b, a, loose); }); }
+  function cmp(a, op, b, loose) {
+    switch (op) {
+      case '': case '=': case '==': return compare(a, b, loose) === 0;
+      case '!=': return compare(a, b, loose) !== 0;
+      case '>': return compare(a, b, loose) > 0;
+      case '>=': return compare(a, b, loose) >= 0;
+      case '<': return compare(a, b, loose) < 0;
+      case '<=': return compare(a, b, loose) <= 0;
+      default: throw new TypeError('Invalid operator: ' + op);
+    }
+  }
+  function inc(version, release, options, identifier, identifierBase) {
+    if (typeof options === 'string') { identifierBase = identifier; identifier = options; options = undefined; }
+    try { return new SemVer(version instanceof SemVer ? version.version : version, options).inc(release, identifier, identifierBase).version; }
+    catch (e) { return null; }
+  }
+  function diff(version1, version2) {
+    var v1 = new SemVer(version1), v2 = new SemVer(version2), comparison = v1.compare(v2);
+    if (comparison === 0) return null;
+    var v1Higher = comparison > 0, high = v1Higher ? v1 : v2, low = v1Higher ? v2 : v1;
+    var highHasPre = !!high.prerelease.length, lowHasPre = !!low.prerelease.length;
+    if (lowHasPre && !highHasPre) {
+      if (!low.patch && !low.minor) return 'major';
+      if (low.compareMain(high) === 0) { if (low.minor && !low.patch) return 'minor'; return 'patch'; }
+    }
+    var prefix = highHasPre ? 'pre' : '';
+    if (v1.major !== v2.major) return prefix + 'major';
+    if (v1.minor !== v2.minor) return prefix + 'minor';
+    if (v1.patch !== v2.patch) return prefix + 'patch';
+    return 'prerelease';
+  }
+  function coerce(version, options) {
+    if (version instanceof SemVer) return version;
+    if (typeof version === 'number') version = String(version);
+    if (typeof version !== 'string') return null;
+    options = options || {};
+    var match = null;
+    if (!options.rtl) {
+      match = version.match(options.includePrerelease ? re.COERCEFULL : re.COERCE);
+    } else {
+      var rx = options.includePrerelease ? re.COERCERTLFULL : re.COERCERTL, next;
+      while ((next = rx.exec(version)) && (!match || match.index + match[0].length !== version.length)) {
+        if (!match || next.index + next[0].length !== match.index + match[0].length) match = next;
+        rx.lastIndex = next.index + next[1].length + next[2].length;
+      }
+      rx.lastIndex = -1;
+    }
+    if (match === null) return null;
+    var major = match[2], minor = match[3] || '0', patch = match[4] || '0';
+    var prerelease = options.includePrerelease && match[5] ? '-' + match[5] : '';
+    var build = options.includePrerelease && match[6] ? '+' + match[6] : '';
+    return parse(major + '.' + minor + '.' + patch + prerelease + build, options);
+  }
+
+  /* ---- Comparator ---- */
+  var ANY = { any: true };
+  function Comparator(comp, options) {
+    options = parseOptions(options);
+    if (comp instanceof Comparator) {
+      if (comp.loose === !!options.loose) return comp;
+      comp = comp.value;
+    }
+    comp = comp.trim().split(/\s+/).join(' ');
+    this.options = options;
+    this.loose = !!options.loose;
+    this.parse(comp);
+    if (this.semver === ANY) this.value = '';
+    else this.value = this.operator + this.semver.version;
+  }
+  Comparator.prototype.parse = function (comp) {
+    var m = comp.match(this.options.loose ? re.COMPL : re.COMP);
+    if (!m) throw new TypeError('Invalid comparator: ' + comp);
+    this.operator = m[1] !== undefined ? m[1] : '';
+    if (this.operator === '=') this.operator = '';
+    if (!m[2]) this.semver = ANY;
+    else this.semver = new SemVer(m[2], this.options.loose);
+  };
+  Comparator.prototype.toString = function () { return this.value; };
+  Comparator.prototype.test = function (version) {
+    if (this.semver === ANY || version === ANY) return true;
+    if (typeof version === 'string') {
+      try { version = new SemVer(version, this.options); } catch (e) { return false; }
+    }
+    return cmp(version, this.operator, this.semver, this.options);
+  };
+  function startsWith(s, p) { return s.slice(0, p.length) === p; }
+  Comparator.prototype.intersects = function (comp, options) {
+    if (!(comp instanceof Comparator)) throw new TypeError('a Comparator is required');
+    if (this.operator === '') {
+      if (this.value === '') return true;
+      return new Range(comp.value, options).test(this.value);
+    } else if (comp.operator === '') {
+      if (comp.value === '') return true;
+      return new Range(this.value, options).test(comp.semver);
+    }
+    options = parseOptions(options);
+    if (options.includePrerelease && (this.value === '<0.0.0-0' || comp.value === '<0.0.0-0')) return false;
+    if (!options.includePrerelease && (startsWith(this.value, '<0.0.0') || startsWith(comp.value, '<0.0.0'))) return false;
+    if (startsWith(this.operator, '>') && startsWith(comp.operator, '>')) return true;
+    if (startsWith(this.operator, '<') && startsWith(comp.operator, '<')) return true;
+    if (this.semver.version === comp.semver.version && this.operator.indexOf('=') !== -1 && comp.operator.indexOf('=') !== -1) return true;
+    if (cmp(this.semver, '<', comp.semver, options) && startsWith(this.operator, '>') && startsWith(comp.operator, '<')) return true;
+    if (cmp(this.semver, '>', comp.semver, options) && startsWith(this.operator, '<') && startsWith(comp.operator, '>')) return true;
+    return false;
+  };
+
+  /* ---- Range ---- */
+  function isNullSet(c) { return c.value === '<0.0.0-0'; }
+  function isAny(c) { return c.value === ''; }
+  function isX(id) { return !id || id.toLowerCase() === 'x' || id === '*'; }
+
+  function Range(range, options) {
+    options = parseOptions(options);
+    if (range instanceof Range) {
+      if (range.loose === !!options.loose && range.includePrerelease === !!options.includePrerelease) return range;
+      return new Range(range.raw, options);
+    }
+    if (range instanceof Comparator) { this.raw = range.value; this.set = [[range]]; this.formatted = undefined; return this; }
+    this.options = options;
+    this.loose = !!options.loose;
+    this.includePrerelease = !!options.includePrerelease;
+    this.raw = range.trim().replace(/\s+/g, ' ');
+    var self = this;
+    this.set = this.raw.split('||').map(function (r) { return self.parseRange(r.trim()); }).filter(function (c) { return c.length; });
+    if (!this.set.length) throw new TypeError('Invalid SemVer Range: ' + this.raw);
+    if (this.set.length > 1) {
+      var first = this.set[0];
+      this.set = this.set.filter(function (c) { return !isNullSet(c[0]); });
+      if (this.set.length === 0) this.set = [first];
+      else if (this.set.length > 1) {
+        for (var i = 0; i < this.set.length; i++) {
+          var c = this.set[i];
+          if (c.length === 1 && isAny(c[0])) { this.set = [c]; break; }
+        }
+      }
+    }
+    this.formatted = undefined;
+  }
+  Range.prototype.format = function () {
+    if (this.formatted === undefined) {
+      this.formatted = '';
+      for (var i = 0; i < this.set.length; i++) {
+        if (i > 0) this.formatted += '||';
+        var comps = this.set[i];
+        for (var k = 0; k < comps.length; k++) {
+          if (k > 0) this.formatted += ' ';
+          this.formatted += comps[k].toString().trim();
+        }
+      }
+    }
+    return this.formatted;
+  };
+  Range.prototype.toString = Range.prototype.format;
+  Object.defineProperty(Range.prototype, 'range', { get: function () { return this.format(); } });
+
+  // The first half of parseRange: everything up to the list of raw tokens.
+  function trimStages(range, options) {
+    range = range.replace(BUILDSTRIP, '');
+    var before = range;
+    range = range.replace(options.loose ? re.HYPHENL : re.HYPHEN, hyphenReplace(options.includePrerelease));
+    var hyphen = range !== before;
+    range = range.replace(re.COMPTRIM, '$1$2$3');
+    range = range.replace(re.TILDETRIM, '$1~');
+    range = range.replace(re.CARETTRIM, '$1^');
+    return { text: range, hyphen: hyphen, before: before };
+  }
+  var memo = new Map(); // parsing one "||" part is deterministic, and intersects() and subset() repeat it a lot
+  Range.prototype.parseRange = function (range) {
+    var options = this.options, loose = options.loose;
+    var memoKey = ((options.includePrerelease ? 1 : 0) | (loose ? 2 : 0)) + ':' + range;
+    if (memo.has(memoKey)) return memo.get(memoKey);
+    range = trimStages(range, options).text;
+    var rangeList = range.split(' ').map(function (comp) { return parseComparator(comp, options); }).join(' ').split(/\s+/)
+      .map(function (comp) { return replaceGTE0(comp, options); });
+    if (loose) rangeList = rangeList.filter(function (comp) { return !!comp.match(re.COMPL); });
+    var keys = [], map = {};
+    var comparators = rangeList.map(function (comp) { return new Comparator(comp, options); });
+    for (var i = 0; i < comparators.length; i++) {
+      var comp = comparators[i];
+      if (isNullSet(comp)) return [comp];
+      var k = 'k' + comp.value;
+      if (!(k in map)) keys.push(k);
+      map[k] = comp;
+    }
+    if (keys.length > 1 && ('k' in map)) keys = keys.filter(function (k) { return k !== 'k'; });
+    var result = keys.map(function (k) { return map[k]; });
+    if (memo.size > 1000) memo.clear();
+    memo.set(memoKey, result);
+    return result;
+  };
+  function isSatisfiable(comparators, options) {
+    var result = true, remaining = comparators.slice(), testComparator = remaining.pop();
+    while (result && remaining.length) {
+      result = remaining.every(function (other) { return testComparator.intersects(other, options); });
+      testComparator = remaining.pop();
+    }
+    return result;
+  }
+  Range.prototype.intersects = function (range, options) {
+    if (!(range instanceof Range)) throw new TypeError('a Range is required');
+    return this.set.some(function (thisComparators) {
+      return isSatisfiable(thisComparators, options) && range.set.some(function (rangeComparators) {
+        return isSatisfiable(rangeComparators, options) && thisComparators.every(function (thisComparator) {
+          return rangeComparators.every(function (rangeComparator) { return thisComparator.intersects(rangeComparator, options); });
+        });
+      });
+    });
+  };
+  Range.prototype.test = function (version) {
+    if (!version) return false;
+    if (typeof version === 'string') {
+      try { version = new SemVer(version, this.options); } catch (e) { return false; }
+    }
+    for (var i = 0; i < this.set.length; i++) if (testSet(this.set[i], version, this.options)) return true;
+    return false;
+  };
+
+  function parseComparator(comp, options) {
+    comp = comp.replace(re.BUILD, '');
+    comp = replaceCarets(comp, options);
+    comp = replaceTildes(comp, options);
+    comp = replaceXRanges(comp, options);
+    comp = replaceStars(comp, options);
+    return comp;
+  }
+  function replaceTildes(comp, options) {
+    return comp.trim().split(/\s+/).map(function (c) { return replaceTilde(c, options); }).join(' ');
+  }
+  function replaceTilde(comp, options) {
+    var r = options.loose ? re.TILDEL : re.TILDE, z = options.includePrerelease ? '-0' : '';
+    return comp.replace(r, function (_, M, m, p, pr) {
+      if (isX(M)) return '';
+      if (isX(m)) return '>=' + M + '.0.0' + z + ' <' + (+M + 1) + '.0.0-0';
+      if (isX(p)) return '>=' + M + '.' + m + '.0' + z + ' <' + M + '.' + (+m + 1) + '.0-0';
+      if (pr) return '>=' + M + '.' + m + '.' + p + '-' + pr + ' <' + M + '.' + (+m + 1) + '.0-0';
+      return '>=' + M + '.' + m + '.' + p + ' <' + M + '.' + (+m + 1) + '.0-0';
+    });
+  }
+  function replaceCarets(comp, options) {
+    return comp.trim().split(/\s+/).map(function (c) { return replaceCaret(c, options); }).join(' ');
+  }
+  function replaceCaret(comp, options) {
+    var r = options.loose ? re.CARETL : re.CARET, z = options.includePrerelease ? '-0' : '';
+    return comp.replace(r, function (_, M, m, p, pr) {
+      if (isX(M)) return '';
+      if (isX(m)) return '>=' + M + '.0.0' + z + ' <' + (+M + 1) + '.0.0-0';
+      if (isX(p)) {
+        if (M === '0') return '>=' + M + '.' + m + '.0' + z + ' <' + M + '.' + (+m + 1) + '.0-0';
+        return '>=' + M + '.' + m + '.0' + z + ' <' + (+M + 1) + '.0.0-0';
+      }
+      var low = '>=' + M + '.' + m + '.' + p + (pr ? '-' + pr : '');
+      if (M === '0') {
+        if (m === '0') return low + ' <' + M + '.' + m + '.' + (+p + 1) + '-0';
+        return low + ' <' + M + '.' + (+m + 1) + '.0-0';
+      }
+      return low + ' <' + (+M + 1) + '.0.0-0';
+    });
+  }
+  function replaceXRanges(comp, options) {
+    return comp.split(/\s+/).map(function (c) { return replaceXRange(c, options); }).join(' ');
+  }
+  function replaceXRange(comp, options) {
+    comp = comp.trim();
+    var r = options.loose ? re.XRANGEL : re.XRANGE;
+    return comp.replace(r, function (ret, gtlt, M, m, p, pr) {
+      if ((isX(M) && !isX(m)) || (isX(m) && p && !isX(p))) return comp;
+      var xM = isX(M), xm = xM || isX(m), xp = xm || isX(p), anyX = xp;
+      if (gtlt === '=' && anyX) gtlt = '';
+      pr = options.includePrerelease ? '-0' : '';
+      if (xM) {
+        if (gtlt === '>' || gtlt === '<') ret = '<0.0.0-0';
+        else ret = '*';
+      } else if (gtlt && anyX) {
+        if (xm) m = 0;
+        p = 0;
+        if (gtlt === '>') {
+          gtlt = '>=';
+          if (xm) { M = +M + 1; m = 0; p = 0; } else { m = +m + 1; p = 0; }
+        } else if (gtlt === '<=') {
+          gtlt = '<';
+          if (xm) M = +M + 1; else m = +m + 1;
+        }
+        if (gtlt === '<') pr = '-0';
+        ret = gtlt + M + '.' + m + '.' + p + pr;
+      } else if (xm) {
+        ret = '>=' + M + '.0.0' + pr + ' <' + (+M + 1) + '.0.0-0';
+      } else if (xp) {
+        ret = '>=' + M + '.' + m + '.0' + pr + ' <' + M + '.' + (+m + 1) + '.0-0';
+      }
+      return ret;
+    });
+  }
+  function replaceStars(comp) { return comp.trim().replace(re.STAR, ''); }
+  function replaceGTE0(comp, options) { return comp.trim().replace(options.includePrerelease ? re.GTE0PRE : re.GTE0, ''); }
+  function hyphenReplace(incPr) {
+    return function ($0, from, fM, fm, fp, fpr, fb, to, tM, tm, tp, tpr) {
+      if (isX(fM)) from = '';
+      else if (isX(fm)) from = '>=' + fM + '.0.0' + (incPr ? '-0' : '');
+      else if (isX(fp)) from = '>=' + fM + '.' + fm + '.0' + (incPr ? '-0' : '');
+      else if (fpr) from = '>=' + from;
+      else from = '>=' + from + (incPr ? '-0' : '');
+      if (isX(tM)) to = '';
+      else if (isX(tm)) to = '<' + (+tM + 1) + '.0.0-0';
+      else if (isX(tp)) to = '<' + tM + '.' + (+tm + 1) + '.0-0';
+      else if (tpr) to = '<=' + tM + '.' + tm + '.' + tp + '-' + tpr;
+      else if (incPr) to = '<' + tM + '.' + tm + '.' + (+tp + 1) + '-0';
+      else to = '<=' + to;
+      return (from + ' ' + to).trim();
+    };
+  }
+  function testSet(set, version, options) {
+    for (var i = 0; i < set.length; i++) if (!set[i].test(version)) return false;
+    if (version.prerelease.length && !options.includePrerelease) {
+      for (var k = 0; k < set.length; k++) {
+        if (set[k].semver === ANY) continue;
+        if (set[k].semver.prerelease.length > 0) {
+          var allowed = set[k].semver;
+          if (allowed.major === version.major && allowed.minor === version.minor && allowed.patch === version.patch) return true;
+        }
+      }
+      return false;
+    }
+    return true;
+  }
+
+  /* ---- functions on ranges ---- */
+  function satisfies(version, range, options) {
+    try { range = new Range(range, options); } catch (e) { return false; }
+    return range.test(version);
+  }
+  function validRange(range, options) {
+    try { return new Range(range, options).range || '*'; } catch (e) { return null; }
+  }
+  function maxSatisfying(versions, range, options) {
+    var max = null, maxSV = null, rangeObj;
+    try { rangeObj = new Range(range, options); } catch (e) { return null; }
+    versions.forEach(function (v) {
+      if (rangeObj.test(v)) { if (!max || maxSV.compare(v) === -1) { max = v; maxSV = new SemVer(max, options); } }
+    });
+    return max;
+  }
+  function minSatisfying(versions, range, options) {
+    var min = null, minSV = null, rangeObj;
+    try { rangeObj = new Range(range, options); } catch (e) { return null; }
+    versions.forEach(function (v) {
+      if (rangeObj.test(v)) { if (!min || minSV.compare(v) === 1) { min = v; minSV = new SemVer(min, options); } }
+    });
+    return min;
+  }
+  function minVersion(range, loose) {
+    range = new Range(range, loose);
+    var minver = new SemVer('0.0.0');
+    if (range.test(minver)) return minver;
+    minver = new SemVer('0.0.0-0');
+    if (range.test(minver)) return minver;
+    minver = null;
+    for (var i = 0; i < range.set.length; ++i) {
+      var comparators = range.set[i], setMin = null;
+      comparators.forEach(function (comparator) {
+        var compver = new SemVer(comparator.semver.version);
+        switch (comparator.operator) {
+          case '>':
+            if (compver.prerelease.length === 0) compver.patch++; else compver.prerelease.push(0);
+            compver.raw = compver.format();
+          /* fallthrough */
+          case '': case '>=':
+            if (!setMin || compare(compver, setMin) > 0) setMin = compver;
+            break;
+          case '<': case '<=': break;
+          default: throw new Error('Unexpected operation: ' + comparator.operator);
+        }
+      });
+      if (setMin && (!minver || compare(minver, setMin) > 0)) minver = setMin;
+    }
+    if (minver && range.test(minver)) return minver;
+    return null;
+  }
+  function intersects(r1, r2, options) {
+    r1 = new Range(r1, options); r2 = new Range(r2, options);
+    return r1.intersects(r2, options);
+  }
+
+  var MIN_PRE = null, MIN_REL = null;
+  function subset(sub, dom, options) {
+    if (options === undefined) options = {};
+    if (sub === dom) return true;
+    sub = new Range(sub, options); dom = new Range(dom, options);
+    var sawNonNull = false;
+    OUTER: for (var i = 0; i < sub.set.length; i++) {
+      for (var k = 0; k < dom.set.length; k++) {
+        var isSub = simpleSubset(sub.set[i], dom.set[k], options);
+        sawNonNull = sawNonNull || isSub !== null;
+        if (isSub) continue OUTER;
+      }
+      if (sawNonNull) return false;
+    }
+    return true;
+  }
+  function simpleSubset(sub, dom, options) {
+    if (sub === dom) return true;
+    if (!MIN_PRE) { MIN_PRE = [new Comparator('>=0.0.0-0')]; MIN_REL = [new Comparator('>=0.0.0')]; }
+    if (sub.length === 1 && sub[0].semver === ANY) {
+      if (dom.length === 1 && dom[0].semver === ANY) return true;
+      else if (options.includePrerelease) sub = MIN_PRE;
+      else sub = MIN_REL;
+    }
+    if (dom.length === 1 && dom[0].semver === ANY) {
+      if (options.includePrerelease) return true;
+      else dom = MIN_REL;
+    }
+    var eqSet = [], gt, lt, i, c;
+    for (i = 0; i < sub.length; i++) {
+      c = sub[i];
+      if (c.operator === '>' || c.operator === '>=') gt = higherGT(gt, c, options);
+      else if (c.operator === '<' || c.operator === '<=') lt = lowerLT(lt, c, options);
+      else if (eqSet.indexOf(c.semver) === -1) eqSet.push(c.semver);
+    }
+    if (eqSet.length > 1) return null;
+    var gtltComp;
+    if (gt && lt) {
+      gtltComp = compare(gt.semver, lt.semver, options);
+      if (gtltComp > 0) return null;
+      else if (gtltComp === 0 && (gt.operator !== '>=' || lt.operator !== '<=')) return null;
+    }
+    if (eqSet.length) {
+      var eq = eqSet[0];
+      if (gt && !satisfies(eq, String(gt), options)) return null;
+      if (lt && !satisfies(eq, String(lt), options)) return null;
+      for (i = 0; i < dom.length; i++) if (!satisfies(eq, String(dom[i]), options)) return false;
+      return true;
+    }
+    var higher, lower, hasDomLT, hasDomGT;
+    var needDomLTPre = lt && !options.includePrerelease && lt.semver.prerelease.length ? lt.semver : false;
+    var needDomGTPre = gt && !options.includePrerelease && gt.semver.prerelease.length ? gt.semver : false;
+    if (needDomLTPre && needDomLTPre.prerelease.length === 1 && lt.operator === '<' && needDomLTPre.prerelease[0] === 0) needDomLTPre = false;
+    for (i = 0; i < dom.length; i++) {
+      c = dom[i];
+      hasDomGT = hasDomGT || c.operator === '>' || c.operator === '>=';
+      hasDomLT = hasDomLT || c.operator === '<' || c.operator === '<=';
+      if (gt) {
+        if (needDomGTPre) {
+          if (c.semver.prerelease && c.semver.prerelease.length && c.semver.major === needDomGTPre.major &&
+              c.semver.minor === needDomGTPre.minor && c.semver.patch === needDomGTPre.patch) needDomGTPre = false;
+        }
+        if (c.operator === '>' || c.operator === '>=') {
+          higher = higherGT(gt, c, options);
+          if (higher === c && higher !== gt) return false;
+        } else if (gt.operator === '>=' && !c.test(gt.semver)) return false;
+      }
+      if (lt) {
+        if (needDomLTPre) {
+          if (c.semver.prerelease && c.semver.prerelease.length && c.semver.major === needDomLTPre.major &&
+              c.semver.minor === needDomLTPre.minor && c.semver.patch === needDomLTPre.patch) needDomLTPre = false;
+        }
+        if (c.operator === '<' || c.operator === '<=') {
+          lower = lowerLT(lt, c, options);
+          if (lower === c && lower !== lt) return false;
+        } else if (lt.operator === '<=' && !c.test(lt.semver)) return false;
+      }
+      if (!c.operator && (lt || gt) && gtltComp !== 0) return false;
+    }
+    if (gt && hasDomLT && !lt && gtltComp !== 0) return false;
+    if (lt && hasDomGT && !gt && gtltComp !== 0) return false;
+    if (needDomGTPre || needDomLTPre) return false;
+    return true;
+  }
+  function higherGT(a, b, options) {
+    if (!a) return b;
+    var comp = compare(a.semver, b.semver, options);
+    return comp > 0 ? a : comp < 0 ? b : b.operator === '>' && a.operator === '>=' ? b : a;
+  }
+  function lowerLT(a, b, options) {
+    if (!a) return b;
+    var comp = compare(a.semver, b.semver, options);
+    return comp < 0 ? a : comp > 0 ? b : b.operator === '<' && a.operator === '<=' ? b : a;
+  }
+
+  // Not in node-semver: show how each token of one "||" part is rewritten.
+  function desugar(part, options) {
+    options = parseOptions(options);
+    var st = trimStages(part.trim().replace(/\s+/g, ' '), options);
+    var steps = [];
+    function finish(text) {
+      return text.split(/\s+/).map(function (c) { return replaceGTE0(c, options); }).filter(Boolean)
+        .map(function (c) { try { return new Comparator(c, options).value; } catch (e) { return c; } }).join(' ');
+    }
+    if (st.hyphen) steps.push({ from: st.before.trim(), to: finish(st.text), hyphen: true });
+    else st.text.split(' ').forEach(function (tok) {
+      var to;
+      try { to = finish(parseComparator(tok, options)); } catch (e) { to = tok; }
+      steps.push({ from: tok, to: to });
+    });
+    return steps;
+  }
+
+  return {
+    SemVer: SemVer, Comparator: Comparator, Range: Range, ANY: ANY, re: re, src: src,
+    parse: parse, valid: valid, clean: clean, compare: compare, rcompare: rcompare, compareBuild: compareBuild,
+    compareIdentifiers: compareIdentifiers, sort: sort, rsort: rsort, cmp: cmp, inc: inc, diff: diff, coerce: coerce,
+    satisfies: satisfies, validRange: validRange, maxSatisfying: maxSatisfying, minSatisfying: minSatisfying,
+    minVersion: minVersion, intersects: intersects, subset: subset, desugar: desugar
+  };
+})();
+/* ==== CORE END ==== */
+
+/* ==== LOGIC START ==== */
+var L = (function () {
+  function V(x) { return x.version; }
+  function isDashZero(v) { return v.prerelease.length === 1 && v.prerelease[0] === 0; }
+  function core(v) { return v.major + '.' + v.minor + '.' + v.patch; }
+  function cap(s) { return s.charAt(0).toUpperCase() + s.slice(1); }
+
+  /* ---------- What kind of dependency spec is this? Follows npm-package-arg. ---------- */
+  var IS_URL = /^(?:git[+])?[a-z]+:/i, IS_FILETYPE = /[.](?:tgz|tar\.gz|tar)$/i, HAS_SLASH = /\\|[/]/, IS_PORT = /:[0-9]+(\/|$)/i;
+  var IS_FILE = /^(?:[.]|~[/]|[/\\]|[a-zA-Z]:)/;
+  var OTHER_PROTO = /^(workspace|catalog|link|portal|patch|jsr|exec):/i;
+  var GIT_PROTOS = { 'git+ssh:': 1, 'ssh:': 1, 'git+https:': 1, 'git:': 1, 'http:': 1, 'https:': 1, 'git+http:': 1, 'github:': 1, 'bitbucket:': 1, 'gitlab:': 1, 'gist:': 1, 'sourcehut:': 1 };
+  function seg(u, n) { return u.pathname.split('/', n); }
+  var HOSTS = {
+    github: { protocols: ['git:', 'http:', 'git+ssh:', 'git+https:', 'ssh:', 'https:'], domain: 'github.com', extract: function (u) {
+      var p = seg(u, 5); if (p[3] && p[3] !== 'tree') return null;
+      return p[1] && p[2] && p[2] !== '.git' ? { committish: p[3] ? p[4] : u.hash.slice(1) } : null; } },
+    bitbucket: { protocols: ['git+ssh:', 'git+https:', 'ssh:', 'https:'], domain: 'bitbucket.org', extract: function (u) {
+      var p = seg(u, 4); if (p[3] === 'get') return null;
+      return p[1] && p[2] && p[2] !== '.git' ? { committish: u.hash.slice(1) } : null; } },
+    gitlab: { protocols: ['git+ssh:', 'git+https:', 'ssh:', 'https:'], domain: 'gitlab.com', extract: function (u) {
+      var path = u.pathname.slice(1); if (path.indexOf('/-/') !== -1 || path.indexOf('/archive.tar.gz') !== -1) return null;
+      var s = path.split('/'), project = s.pop(); if (/\.git$/.test(project)) project = project.slice(0, -4);
+      return s.join('/') && project ? { committish: u.hash.slice(1) } : null; } },
+    gist: { protocols: ['git:', 'git+ssh:', 'git+https:', 'ssh:', 'https:'], domain: 'gist.github.com', extract: function (u) {
+      var p = seg(u, 4); if (p[3] === 'raw') return null;
+      return p[2] || p[1] ? { committish: u.hash.slice(1) } : null; } },
+    sourcehut: { protocols: ['git+ssh:', 'https:'], domain: 'git.sr.ht', extract: function (u) {
+      var p = seg(u, 4); if (p[3] === 'archive') return null;
+      return p[1] && p[2] && p[2] !== '.git' ? { committish: u.hash.slice(1) } : null; } }
+  };
+  var BY_DOMAIN = {};
+  Object.keys(HOSTS).forEach(function (k) { BY_DOMAIN[HOSTS[k].domain] = k; });
+  function isGitHubShorthand(arg) {
+    var firstHash = arg.indexOf('#'), firstSlash = arg.indexOf('/'), secondSlash = arg.indexOf('/', firstSlash + 1);
+    var firstColon = arg.indexOf(':'), firstSpace = /\s/.exec(arg), firstAt = arg.indexOf('@');
+    var spaceOnlyAfterHash = !firstSpace || (firstHash > -1 && firstSpace.index > firstHash);
+    var atOnlyAfterHash = firstAt === -1 || (firstHash > -1 && firstAt > firstHash);
+    var colonOnlyAfterHash = firstColon === -1 || (firstHash > -1 && firstColon > firstHash);
+    var secondSlashOnlyAfterHash = secondSlash === -1 || (firstHash > -1 && secondSlash > firstHash);
+    var doesNotEndWithSlash = firstHash > -1 ? arg[firstHash - 1] !== '/' : arg.slice(-1) !== '/';
+    return spaceOnlyAfterHash && firstSlash > 0 && doesNotEndWithSlash && arg.charAt(0) !== '.' && atOnlyAfterHash && colonOnlyAfterHash && secondSlashOnlyAfterHash;
+  }
+  function safeUrl(u) { try { return new URL(u); } catch (e) { return null; } }
+  function lastIndexOfBefore(str, ch, before) { var s = str.indexOf(before); return str.lastIndexOf(ch, s > -1 ? s : Infinity); }
+  function correctProtocol(arg) {
+    var firstColon = arg.indexOf(':'), proto = arg.slice(0, firstColon + 1);
+    if (Object.prototype.hasOwnProperty.call(GIT_PROTOS, proto)) return arg;
+    if (arg.substr(firstColon, 3) === '://') return arg;
+    var firstAt = arg.indexOf('@');
+    if (firstAt > -1) return firstAt > firstColon ? 'git+ssh://' + arg : arg;
+    return arg.slice(0, firstColon + 1) + '//' + arg.slice(firstColon + 1);
+  }
+  function correctUrl(giturl) {
+    var firstAt = lastIndexOfBefore(giturl, '@', '#'), lastColon = lastIndexOfBefore(giturl, ':', '#');
+    if (lastColon > firstAt) giturl = giturl.slice(0, lastColon) + '/' + giturl.slice(lastColon + 1);
+    if (lastIndexOfBefore(giturl, ':', '#') === -1 && giturl.indexOf('//') === -1) giturl = 'git+ssh://' + giturl;
+    return giturl;
+  }
+  function hostedGit(spec) {
+    if (!spec) return null;
+    var s = isGitHubShorthand(spec) ? 'github:' + spec : spec;
+    var withProtocol = correctProtocol(s), u = safeUrl(withProtocol) || safeUrl(correctUrl(withProtocol));
+    if (!u) return null;
+    var shortcut = /^(github|bitbucket|gitlab|gist|sourcehut):$/.test(u.protocol) ? u.protocol.slice(0, -1) : null;
+    var host = shortcut || BY_DOMAIN[u.hostname.slice(0, 4) === 'www.' ? u.hostname.slice(4) : u.hostname];
+    if (!host) return null;
+    try {
+      if (shortcut) { decodeURIComponent(u.pathname); return { host: host, committish: u.hash ? decodeURIComponent(u.hash.slice(1)) : null }; }
+      if (HOSTS[host].protocols.indexOf(u.protocol) === -1) return null;
+      var x = HOSTS[host].extract(u);
+      if (!x) return null;
+      decodeURIComponent(u.pathname);
+      return { host: host, committish: decodeURIComponent(x.committish || '') || null };
+    } catch (e) { return null; }
+  }
+  function gitAttrs(res, committish) {
+    if (!committish) return;
+    committish.split('::').forEach(function (part) {
+      if (part.indexOf(':') === -1) {
+        if (res.gitRange) throw new Error('cannot override existing semver range with a committish');
+        if (res.committish) throw new Error('cannot override existing committish with a second committish');
+        res.committish = part; return;
+      }
+      var nv = part.split(':');
+      if (nv[0] === 'semver') {
+        if (res.committish) throw new Error('cannot override existing committish with a semver range');
+        if (res.gitRange) throw new Error('cannot override existing semver range with a second semver range');
+        res.gitRange = decodeURIComponent(nv[1]);
+      }
+    });
+  }
+  function validName(name) {
+    var bad = !name.length || /^[._-]/.test(name) || name.trim() !== name || /^(node_modules|favicon\.ico)$/i.test(name);
+    if (encodeURIComponent(name) !== name) {
+      var m = name.match(/^(?:@([^/]+?)[/])?([^/]+?)$/);
+      if (m) {
+        if (m[2].charAt(0) === '.') bad = true;
+        if (encodeURIComponent(m[1]) === m[1] && encodeURIComponent(m[2]) === m[2]) return !bad;
+      }
+      return false;
+    }
+    return !bad;
+  }
+  function classifyInner(spec, res) {
+    var m, u;
+    if (spec && (spec.toLowerCase().slice(0, 5) === 'file:' || IS_FILE.test(spec))) { res.kind = IS_FILETYPE.test(spec) ? 'file' : 'directory'; return res; }
+    if (spec && spec.toLowerCase().slice(0, 4) === 'npm:') {
+      var arg = spec.substr(4), nameEndsAt = arg.indexOf('@', 1), namePart = nameEndsAt > 0 ? arg.slice(0, nameEndsAt) : arg, name, sub;
+      if (IS_URL.test(arg)) sub = arg;
+      else if (/^[^@]+@[^:.]+\.[^:]+:.+$/i.test(arg)) sub = 'git+ssh://' + arg;
+      else if (namePart.charAt(0) !== '@' && (HAS_SLASH.test(namePart) || IS_FILETYPE.test(namePart))) sub = arg;
+      else if (nameEndsAt > 0) { name = namePart; sub = arg.slice(nameEndsAt + 1) || '*'; }
+      else if (validName(arg)) { name = arg; sub = '*'; }
+      else sub = arg;
+      if (name && !validName(name)) throw new Error('Invalid package name "' + name + '"');
+      var inner = classifyInner(sub, { raw: sub, kind: '' });
+      if (inner.kind === 'alias') throw new Error('nested aliases not supported');
+      if (inner.kind !== 'version' && inner.kind !== 'range' && inner.kind !== 'tag') throw new Error('aliases only work for registry deps');
+      if (!name) throw new Error('aliases must have a name');
+      res.kind = 'alias'; res.sub = inner; res.subName = name; return res;
+    }
+    if ((m = OTHER_PROTO.exec(spec))) { res.kind = m[1].toLowerCase(); res.rest = spec.slice(m[0].length); return res; }
+    var hosted = hostedGit(spec);
+    if (hosted) { res.kind = 'git'; res.host = hosted.host; gitAttrs(res, hosted.committish); return res; }
+    if (spec && IS_URL.test(spec)) {
+      var raw = spec;
+      if (raw.slice(0, 8) === 'git+ssh:') {
+        m = raw.match(/^git\+ssh:\/\/([^:#]+:[^#]+(?:\.git)?)(?:#(.*))?$/i);
+        if (m && !m[1].match(IS_PORT)) { res.kind = 'git'; gitAttrs(res, m[2]); return res; }
+      } else if (raw.slice(0, 11) === 'git+file://') raw = raw.replace(/\\/g, '/');
+      try { u = new URL(raw); } catch (e) { throw new Error('Invalid URL'); }
+      if (/^(git|git\+http|git\+https|git\+rsync|git\+ftp|git\+file|git\+ssh):$/.test(u.protocol)) { res.kind = 'git'; gitAttrs(res, u.hash.slice(1)); return res; }
+      if (u.protocol === 'http:' || u.protocol === 'https:') { res.kind = 'remote'; return res; }
+      res.kind = 'unsupported'; res.protocol = u.protocol; return res;
+    }
+    if (spec && (HAS_SLASH.test(spec) || IS_FILETYPE.test(spec))) { res.kind = IS_FILETYPE.test(spec) ? 'file' : 'directory'; return res; }
+    var s = spec.trim(), version = SV.valid(s, true), range = SV.validRange(s, true);
+    if (version) { res.kind = 'version'; res.version = version; res.range = range; }
+    else if (range) { res.kind = 'range'; res.range = range; }
+    else {
+      if (encodeURIComponent(s) !== s) throw new Error('Not a valid range, and not a valid tag name either');
+      res.kind = 'tag';
+    }
+    return res;
+  }
+  function classify(raw) {
+    var res = { raw: String(raw), kind: '' };
+    try { return classifyInner(res.raw, res); } catch (e) { return { raw: res.raw, kind: 'invalid', error: e.message }; }
+  }
+  var KIND_LABEL = { version: 'exact pin', range: 'range', tag: 'tag', git: 'git', remote: 'URL', file: 'file', directory: 'folder', alias: 'alias',
+    workspace: 'workspace', catalog: 'catalog', link: 'link', portal: 'portal', patch: 'patch', jsr: 'jsr', exec: 'exec', unsupported: 'unknown protocol', invalid: 'invalid', ref: 'reference' };
+
+  /* ---------- A comparator set as one interval ---------- */
+  function toInterval(comps) {
+    var lo = null, hi = null, any = true, nul = false;
+    comps.forEach(function (c) {
+      if (c.semver === SV.ANY) return;
+      any = false;
+      if (c.value === '<0.0.0-0') nul = true;
+      var op = c.operator, v = c.semver, inc, k;
+      if (op === '' || op === '>' || op === '>=') {
+        inc = op !== '>';
+        if (!lo) lo = { v: v, inc: inc };
+        else { k = SV.compare(v, lo.v); if (k > 0 || (k === 0 && !inc)) lo = { v: v, inc: inc }; }
+      }
+      if (op === '' || op === '<' || op === '<=') {
+        inc = op !== '<';
+        if (!hi) hi = { v: v, inc: inc };
+        else { k = SV.compare(v, hi.v); if (k < 0 || (k === 0 && !inc)) hi = { v: v, inc: inc }; }
+      }
+    });
+    var empty = nul, point = false;
+    if (lo && hi) {
+      var c2 = SV.compare(lo.v, hi.v);
+      if (c2 > 0 || (c2 === 0 && !(lo.inc && hi.inc))) empty = true;
+      else if (c2 === 0) point = true;
+    }
+    return { any: any, lo: lo, hi: hi, empty: empty, point: point };
+  }
+  function ivText(iv) {
+    if (iv.any) return '*';
+    if (iv.point) return V(iv.lo.v);
+    return ((iv.lo ? (iv.lo.inc ? '>=' : '>') + V(iv.lo.v) : '') + ' ' + (iv.hi ? (iv.hi.inc ? '<=' : '<') + V(iv.hi.v) : '')).trim();
+  }
+  function describeInterval(iv) {
+    if (iv.empty) return 'nothing at all: no version can pass every comparator here';
+    if (iv.any) return 'any version';
+    if (iv.point) return 'exactly ' + V(iv.lo.v);
+    var lo = iv.lo, hi = iv.hi, hv = hi && !hi.inc && isDashZero(hi.v) ? hi.v : null;
+    var dz = lo && lo.inc && isDashZero(lo.v), lname = lo ? (dz ? core(lo.v) : V(lo.v)) : '', tail = dz ? ', prereleases included' : '';
+    if (lo && lo.inc && hv) {
+      var a = lo.v, plain = !a.prerelease.length || dz;
+      if (hv.major === a.major + 1 && hv.minor === 0 && hv.patch === 0) {
+        if (plain && a.minor === 0 && a.patch === 0) return 'any ' + a.major + '.x.x' + tail;
+        return 'any ' + a.major + '.x from ' + lname + ' up, never ' + core(hv) + tail;
+      }
+      if (hv.major === a.major && hv.minor === a.minor + 1 && hv.patch === 0) {
+        if (plain && a.patch === 0) return 'any ' + a.major + '.' + a.minor + '.x (patch updates only)' + tail;
+        return 'any ' + a.major + '.' + a.minor + '.x from ' + lname + ' up (patch updates only), never ' + core(hv) + tail;
+      }
+      if (hv.major === a.major && hv.minor === a.minor && hv.patch === a.patch + 1) {
+        return dz ? 'only ' + core(a) + ' and its prereleases' : plain ? 'only ' + V(a) + ' itself: the next version, ' + core(hv) + ', is already excluded' : 'only ' + core(a) + ' and its prereleases from ' + V(a) + ' up';
+      }
+    }
+    var out = [];
+    if (lo) out.push(lo.inc ? lname + ' or higher' : 'higher than ' + V(lo.v));
+    if (hi) out.push(hi.inc ? 'up to and including ' + V(hi.v) : 'below ' + (hv ? core(hv) : V(hi.v)));
+    else out.push('with no upper limit');
+    if (!lo) return out.join(', ').replace(/^below/, 'anything below').replace(/^up to/, 'anything up to');
+    return out.join(lo && hi ? ', ' : ' ') + tail;
+  }
+  function describeSets(sets) {
+    var seen = [];
+    sets.forEach(function (s) { var d = describeInterval(toInterval(s)); if (seen.indexOf(d) === -1) seen.push(d); });
+    return seen.join('; or ');
+  }
+  // On which major.minor.patch tuples may a prerelease match (without includePrerelease)?
+  function preTuples(sets) {
+    var out = [];
+    sets.forEach(function (set) { set.forEach(function (c) {
+      if (c.semver === SV.ANY || !c.semver.prerelease.length) return;
+      if (c.operator === '<' && isDashZero(c.semver)) return; // nothing sorts below X-0
+      var t = core(c.semver); if (out.indexOf(t) === -1) out.push(t);
+    }); });
+    return out;
+  }
+  function rangeInfo(text, opts) {
+    var range;
+    try { range = new SV.Range(String(text), opts); } catch (e) { return null; }
+    return { range: range, normalized: range.range || '*', sets: range.set, intervals: range.set.map(toInterval) };
+  }
+  function preSentence(info, opts) {
+    if (opts && opts.includePrerelease) return 'With includePrerelease on, prerelease versions are compared like any other version.';
+    var t = preTuples(info.sets);
+    if (t.length) return 'Prerelease versions match only on ' + t.join(' and ') + ', because a comparator names a prerelease there. A prerelease of any other version, such as ' + nextTuple(t[0]) + '-beta.1, never matches, even when it sorts inside the range.';
+    var ex = preExample(info);
+    return 'Prerelease versions' + (ex ? ' such as ' + ex : '') + ' never match this range, even when they sort inside it. They only match when a comparator itself has a prerelease tag on the same major.minor.patch.';
+  }
+  // a prerelease that passes every comparator of one alternative and is still rejected
+  function preExample(info) {
+    var c = [];
+    info.intervals.forEach(function (iv) {
+      if (iv.empty) return;
+      var b = iv.lo ? iv.lo.v : { major: 0, minor: 0, patch: 0 };
+      c.push(b.major + '.' + b.minor + '.' + (b.patch + 1) + '-beta.1', b.major + '.' + (b.minor + 1) + '.0-beta.1', (b.major + 1) + '.0.0-beta.1');
+    });
+    for (var i = 0; i < c.length; i++) {
+      var v = SV.parse(c[i]);
+      if (v && !info.range.test(v) && info.sets.some(function (set) { return set.every(function (x) { return x.test(v); }); })) return c[i];
+    }
+    return '';
+  }
+  function nextTuple(t) { var p = t.split('.'); return p[0] + '.' + p[1] + '.' + (+p[2] + 1); }
+
+  /* ---------- Explain a range ---------- */
+  var TOK = /^(~>|[\^~]|[<>]=?|=)?[v=\s]*(\d+|[xX*])(?:\.(\d+|[xX*]))?(?:\.(\d+|[xX*]))?(-[0-9A-Za-z.-]+)?$/;
+  function isXs(s) { return s === undefined || /^[xX*]$/.test(s); }
+  function explain(input, opts) {
+    opts = opts || {};
+    var raw = String(input), out = { input: raw, cls: classify(raw), subject: raw, subjectNote: null, parts: [], notes: [], hints: [], info: null };
+    var cls = out.cls, k = cls.kind;
+    function note(title, body, level) { if (!out.notes.some(function (n) { return n.title === title; })) out.notes.push({ title: title, body: body, level: level || '' }); }
+    out.noRange = null;
+    if (k === 'alias') { out.subject = cls.sub.raw; out.subjectNote = 'This is an alias: the package ' + cls.subName + ' is installed under the name used as the key. The range part is ' + cls.sub.raw + '.'; }
+    else if (k === 'workspace') {
+      var rest = cls.rest;
+      if (rest === '*' || rest === '^' || rest === '~' || rest === '') {
+        out.noRange = { title: 'workspace: protocol', body: 'Always resolves to the package in this workspace, whatever its version. When the package is published, pnpm, Yarn and Bun replace ' + raw + ' with ' +
+          (rest === '^' ? 'a caret range on the current version (for example ^1.5.0)' : rest === '~' ? 'a tilde range on the current version (for example ~1.5.0)' : 'the exact current version (for example 1.5.0)') + '. npm itself does not understand the workspace: protocol and fails with EUNSUPPORTEDPROTOCOL.' };
+      } else { out.subject = rest; out.subjectNote = 'workspace: protocol (pnpm, Yarn, Bun; not npm). The local workspace package is used, and only if its version satisfies ' + rest + '. On publish the prefix is removed.'; }
+    }
+    else if (k === 'git') {
+      if (cls.gitRange) { out.subject = cls.gitRange; out.subjectNote = 'A git dependency with #semver: the newest git tag that satisfies ' + cls.gitRange + ' is checked out.'; }
+      else out.noRange = { title: 'Git dependency', body: (cls.host ? 'Hosted on ' + cls.host + '. ' : '') + (cls.committish ? 'Pinned to the commit, tag or branch "' + cls.committish + '". A branch name still moves over time.' : 'No commit, tag or branch after #, so every fresh install takes the default branch as it is that day.') + ' No version range is involved, so semver rules do not apply.' };
+    }
+    else if (k === 'remote') out.noRange = { title: 'Tarball URL', body: 'The package is downloaded from this URL. No version range is involved.' };
+    else if (k === 'file' || k === 'directory') out.noRange = { title: k === 'file' ? 'Local tarball' : 'Local folder', body: 'Installed from a path on disk. No version range is involved.' };
+    else if (k === 'catalog') out.noRange = { title: 'catalog: protocol', body: 'pnpm (and Bun) look the range up in the workspace catalog' + (cls.rest ? ' named "' + cls.rest + '"' : '') + '. The real range lives in pnpm-workspace.yaml. npm does not understand it.' };
+    else if (k === 'link' || k === 'portal' || k === 'patch' || k === 'exec') out.noRange = { title: k + ': protocol', body: 'A Yarn or pnpm protocol that points at local files. No version range is involved, and npm does not understand it.' };
+    else if (k === 'jsr') { out.subject = cls.rest.replace(/^.*@(?=[^@]*$)/, ''); out.subjectNote = 'jsr: protocol: the package comes from the JSR registry. The range part is explained below.'; }
+    else if (k === 'unsupported') out.noRange = { title: 'Unknown protocol ' + cls.protocol, body: 'npm does not know this protocol and fails with EUNSUPPORTEDPROTOCOL.' };
+    if (out.noRange) return out;
+
+    var subject = out.subject, info = rangeInfo(subject, opts);
+    out.info = info;
+    var cleaned = subject.trim().replace(/\s+/g, ' ');
+    cleaned.split('||').forEach(function (p) {
+      var part = { raw: p.trim(), steps: [], comps: null, text: '', error: false, iv: null };
+      try { part.steps = SV.desugar(p, opts); } catch (e) { part.steps = []; }
+      try {
+        var r = new SV.Range(p, opts);
+        part.comps = r.range || '*'; part.iv = toInterval(r.set[0]); part.text = describeInterval(part.iv); part.set = r.set[0];
+      } catch (e) { part.error = true; }
+      out.parts.push(part);
+    });
+    if (!info) { out.hints = hints(subject, opts, cls); return out; }
+    out.sentence = cap(describeSets(info.sets)) + '.';
+    out.pre = preSentence(info, opts);
+
+    // The traps.
+    if (out.parts.length > 1) note('|| means OR', 'A version matches when it satisfies any one of the ' + out.parts.length + ' alternatives. Each alternative is checked on its own.');
+    out.parts.forEach(function (part) {
+      if (part.error) return;
+      var st = part.steps, real = st.filter(function (s) { return s.from !== ''; });
+      if (st.length === 1 && st[0].hyphen) {
+        note('Hyphen ranges include both ends', 'A - B means >=A <=B. If the right side is partial it covers that whole line: 1.2.3 - 2.3 allows every 2.3.x and stops before 2.4.0. The hyphen needs a space on each side.');
+      } else if (real.length > 1) note('A space means AND', 'Comparators separated by a space must all be true at once. "' + part.raw + '" has ' + real.length + ' conditions.');
+      real.forEach(function (s) {
+        if (s.hyphen) return;
+        if (opts.loose && SV.validRange(s.from, opts) === null) note('Loose mode dropped a part it could not read', '"' + s.from + '" is not a valid comparator. Loose mode leaves it out without an error, so the range is wider than it looks. Strict mode rejects the whole range.', 'bad');
+        var m = TOK.exec(s.from); if (!m) return;
+        var op = m[1] || '', M = m[2], mi = m[3], pa = m[4], pr = m[5];
+        var xM = isXs(M), xm = xM || isXs(mi), xp = xm || isXs(pa), n = xM ? 0 : xm ? 1 : xp ? 2 : 3;
+        if (op === '^' && !xM) {
+          if (+M === 0) {
+            if (!xm && +mi > 0) note('^0.x is much narrower than ^1.x', s.from + ' only allows patch updates inside 0.' + (+mi) + ': it stops before 0.' + (+mi + 1) + '.0. Below 1.0.0 the caret treats the minor number as the breaking one.', 'warn');
+            else if (!xm && !xp) note('^0.0.x pins a single version', s.from + ' allows 0.0.' + (+pa) + ' and nothing else. With two leading zeros the caret treats every patch as breaking.', 'warn');
+            else if (!xm) note('^0.0 means 0.0.x only', s.from + ' allows patch releases of 0.0 and stops before 0.1.0.', 'warn');
+            else note('^0 allows every 0.x.y', s.from + ' is wider than ^0.1 or ^0.1.2: with only the major given, the whole 0.x line is allowed.');
+          } else if (n < 3) note('Missing parts count as zero', s.from + ' is the same as ^' + (+M) + '.' + (xm ? 0 : +mi) + '.0: the lower bound is filled with zeros, the upper bound is the next major.');
+        }
+        if (op === '~' || op === '~>') {
+          if (n === 1) note('~ with only a major allows minor updates', s.from + ' means any ' + (+M) + '.x.y, the same as ^' + (+M) + '. The tilde only locks the parts you write, except the last.');
+          else if (n === 2) note('~ with major.minor means patch updates only', s.from + ' means any ' + (+M) + '.' + (+mi) + '.x and stops before ' + (+M) + '.' + (+mi + 1) + '.0.');
+          else if (n === 3) note('~ allows patch updates only', s.from + ' stops before ' + (+M) + '.' + (+mi + 1) + '.0.' + (+M === 0 ? ' Unlike the caret, the tilde has no special rule for 0.x versions.' : ''));
+          if (op === '~>') note('~> is the same as ~', 'The Ruby-style ~> spelling is accepted and means exactly what ~ means.');
+        }
+        if (op === '' || op === '=') {
+          if (n === 3 && real.length === 1) note('An exact version', s.from + ' matches that one version only.');
+          else if (n === 1 || n === 2) note('A bare ' + (n === 1 ? 'major' : 'major.minor') + ' is a range, not a version', s.from + ' means any ' + (n === 1 ? +M + '.x.y' : +M + '.' + (+mi) + '.x') + '. The missing parts are wildcards.');
+          else if (n === 0) note('* means any release', 'Every released version matches, including future majors.' + (opts.includePrerelease ? '' : ' Prereleases still do not match.'), 'warn');
+        }
+        if (n > 0 && n < 3) {
+          if (op === '>') note('> with a partial version skips the whole line', s.from + ' means ' + s.to + ': nothing in ' + (n === 1 ? +M + '.x' : +M + '.' + (+mi) + '.x') + ' matches.');
+          if (op === '<=') note('<= with a partial version includes the whole line', s.from + ' means ' + s.to.replace(/-0$/, '') + ': every ' + (n === 1 ? +M + '.x' : +M + '.' + (+mi) + '.x') + ' matches.');
+        }
+        if (pr && /^-\d+\.\d+/.test(pr)) note('Is that hyphen meant as a range?', s.from + ' is read as one version with the prerelease tag "' + pr.slice(1) + '". A hyphen range needs spaces: A - B.', 'warn');
+      });
+      if (part.iv && part.iv.empty) note('This part matches nothing', '"' + part.raw + '" expands to ' + part.comps + ', and no version can pass all of it.', 'bad');
+      else if (part.iv && !part.iv.any && part.iv.lo && !part.iv.hi) note('No upper limit', '"' + part.raw + '" accepts every future version, including new majors with breaking changes.', 'warn');
+    });
+    if (/\+/.test(subject)) note('Build metadata is ignored', 'Anything after + is dropped from a range before it is parsed, and it never affects matching or ordering.');
+    if (k === 'tag' && !opts.loose) { /* valid strict but not for npm? cannot happen */ }
+    if (!opts.loose && cls.kind !== 'alias' && SV.validRange(subject) === null) note('Only valid in loose mode', 'Strict parsing rejects this, loose parsing accepts it.', 'warn');
+    return out;
+  }
+  function hints(text, opts, cls) {
+    var h = [], t = String(text).trim();
+    if (!opts.loose) { var lr = SV.validRange(t, { loose: true }); if (lr !== null) h.push('Loose mode accepts it as ' + lr + ', and silently drops any part it cannot read. npm reads package.json ranges in loose mode, so npm would take it that way; strict tools reject it.'); }
+    if (/,/.test(t)) h.push('Commas are not separators in npm ranges. Use a space for AND, and || for OR.');
+    if (/&&/.test(t)) h.push('&& is not an operator. A space already means AND.');
+    if (/!=|<>|!/.test(t)) h.push('There is no not-equal operator. Describe what is allowed instead, for example <1.2.3 || >1.2.3.');
+    if (/==/.test(t)) h.push('Use a single = or no operator for an exact version.');
+    if (/\d+\.\d+\.\d+\.\d+/.test(t)) h.push('A version has exactly three numbers: major.minor.patch.');
+    if (/(^|[^\d.A-Za-z-])0\d|\.0\d/.test(t)) h.push('Numbers may not have leading zeros (01.2.3). Loose mode accepts them.');
+    if (/[xX*]\.\d/.test(t)) h.push('A wildcard cannot be followed by a number: 1.x.3 is not valid.');
+    if (/\d\s*-\s*\d/.test(t) && !/\s-\s/.test(t)) h.push('A hyphen range needs a space on both sides: 1.2.3 - 2.0.0.');
+    if (/[\^~]{2,}|\^~|~\^|[\^~][<>]/.test(t)) h.push('Operators cannot be combined. Use one of ^, ~, >, >=, <, <=, = per version.');
+    if (cls && cls.kind === 'tag') h.push('npm would treat this text as a dist-tag name, such as latest or next, and install whatever version that tag points to.');
+    if (!h.length) h.push('node-semver cannot parse this. A range is made of versions with optional ^, ~, >, >=, <, <=, = in front, x or * wildcards, A - B, spaces for AND and || for OR.');
+    return h;
+  }
+
+  /* ---------- Reading a list of versions ---------- */
+  function tryJson(t) { try { return JSON.parse(t); } catch (e) { return undefined; } }
+  function parseVersions(text, opts) {
+    var loose = !!(opts && opts.loose), items = [], rejected = [], seen = {}, format = 'lines';
+    function push(raw) {
+      var s = String(raw).trim(), at = s.lastIndexOf('@');
+      var sv = SV.parse(s, { loose: loose });
+      if (!sv && at > 0) sv = SV.parse(s = s.slice(at + 1), { loose: loose });
+      if (!sv) return false;
+      if (!seen['k' + s]) { seen['k' + s] = 1; items.push({ raw: s, sv: sv }); }
+      return true;
+    }
+    var t = String(text).trim();
+    if (!t) return { items: items, rejected: rejected, format: format };
+    var j = /^[[{"]/.test(t) ? tryJson(t) : undefined;
+    if (j !== undefined && j !== null) {
+      format = 'json';
+      var arr = [];
+      if (typeof j === 'string') arr = [j];
+      else if (Array.isArray(j)) arr = j;
+      else if (Array.isArray(j.versions)) arr = j.versions;
+      else if (j.versions && typeof j.versions === 'object') arr = Object.keys(j.versions);
+      else if (j.time && typeof j.time === 'object') arr = Object.keys(j.time).filter(function (k) { return k !== 'created' && k !== 'modified'; });
+      else arr = Object.keys(j);
+      arr.forEach(function (x) { if (typeof x !== 'string' || !push(x)) { if (rejected.length < 200) rejected.push(typeof x === 'string' ? x : JSON.stringify(x)); } });
+      return { items: items, rejected: rejected, format: format };
+    }
+    t.split(/\r\n?|\n/).forEach(function (line) {
+      var l = line.trim().replace(/^["'`\s,[\]]+|["'`\s,[\]]+$/g, '');
+      if (!l) return;
+      if (push(l)) return;
+      var found = false;
+      l.split(/[\s,;|"'`()[\]<>]+/).forEach(function (tok) { if (tok && /\d/.test(tok) && push(tok)) found = true; });
+      if (found) format = 'table';
+      else if (rejected.length < 200) rejected.push(l.length > 80 ? l.slice(0, 80) + '…' : l);
+    });
+    return { items: items, rejected: rejected, format: format };
+  }
+
+  /* ---------- Which versions match ---------- */
+  function whyNot(sv, range, opts) {
+    var out = [];
+    range.set.forEach(function (set) {
+      var failed = null;
+      for (var i = 0; i < set.length; i++) if (!set[i].test(sv)) { failed = set[i]; break; }
+      var label = set.map(String).join(' ') || '*';
+      if (failed) out.push({ set: label, comp: failed.value, dir: /^</.test(failed.operator) ? 'too high' : /^>/.test(failed.operator) ? 'too low' : 'a different version' });
+      else out.push({ set: label, pre: true });
+    });
+    return out;
+  }
+  function whyText(sv, range, opts) {
+    var w = whyNot(sv, range, opts);
+    return w.map(function (x) {
+      var t = x.pre ? 'is inside the bounds, but it is a prerelease and no comparator names a prerelease of ' + core(sv) : 'fails ' + x.comp + ' (' + x.dir + ')';
+      return w.length > 1 ? 'for ' + x.set + ': ' + t : t;
+    }).join('; ');
+  }
+  function match(listText, rangeText, opts) {
+    opts = opts || {};
+    var info = rangeInfo(rangeText, opts), parsed = parseVersions(listText, opts);
+    var out = { info: info, parsed: parsed, rows: [], max: null, min: null, yes: 0, no: 0, firstFail: null };
+    if (!info) return out;
+    var rows = parsed.items.map(function (it) { return { raw: it.raw, sv: it.sv, ok: info.range.test(it.sv) }; });
+    rows.sort(function (a, b) { return b.sv.compare(a.sv) || b.sv.compareBuild(a.sv); });
+    rows.forEach(function (r) {
+      if (r.ok) { out.yes++; if (!out.max) out.max = r; out.min = r; }
+      else { out.no++; r.why = whyText(r.sv, info.range, opts); }
+    });
+    // rows are newest first: the first excluded version going up from the pick
+    var above = null, i;
+    if (out.max) { for (i = rows.indexOf(out.max) - 1; i >= 0; i--) if (!rows[i].ok) { above = rows[i]; break; } }
+    if (!above) for (i = 0; i < rows.length; i++) if (!rows[i].ok) { above = rows[i]; break; }
+    out.firstFail = above;
+    out.firstFailAbove = !!(above && out.max && above.sv.compare(out.max.sv) > 0);
+    out.rows = rows;
+    return out;
+  }
+
+  /* ---------- Compare versions ---------- */
+  function isNumId(x) { return /^[0-9]+$/.test(String(x)); }
+  function explainPair(a, b) { // a sorts before or equal to b
+    var names = ['major', 'minor', 'patch'], i;
+    for (i = 0; i < 3; i++) if (a[names[i]] !== b[names[i]]) return { rel: '<', text: 'the ' + names[i] + ' number ' + b[names[i]] + ' is higher than ' + a[names[i]] + (i < 2 ? ', and nothing to the right of it matters' : '') };
+    var pa = a.prerelease, pb = b.prerelease;
+    if (pa.length && !pb.length) return { rel: '<', text: 'same ' + core(a) + ', but a prerelease always sorts before the finished release' };
+    for (i = 0; i < Math.max(pa.length, pb.length); i++) {
+      var x = pa[i], y = pb[i];
+      if (x === undefined) return { rel: '<', text: 'the first ' + i + ' prerelease ' + (i === 1 ? 'identifier is' : 'identifiers are') + ' equal and ' + V(b) + ' has more of them; the longer list is higher' };
+      if (x === y) continue;
+      if (SV.compareIdentifiers(x, y) === 0) continue;
+      var nx = isNumId(x), ny = isNumId(y), where = 'prerelease identifier ' + (i + 1) + ': ';
+      if (nx && ny) return { rel: '<', text: where + y + ' is higher than ' + x + ', compared as numbers' + (String(y) < String(x) ? ' (as text, "' + y + '" would sort before "' + x + '")' : '') };
+      if (nx !== ny) return { rel: '<', text: where + 'a numeric identifier (' + x + ') always sorts before an alphanumeric one (' + y + ')' };
+      return { rel: '<', text: where + '"' + x + '" sorts before "' + y + '" as plain ASCII text' + (String(x).toLowerCase() > String(y).toLowerCase() ? ' (capital letters come before lowercase)' : '') };
+    }
+    if (a.build.join('.') !== b.build.join('.')) return { rel: '=', text: 'equal in precedence: build metadata after + is ignored when comparing. Sorting uses it only to keep a stable order' };
+    return { rel: '=', text: 'the same version' };
+  }
+  function compareList(text, opts) {
+    var parsed = parseVersions(text, opts);
+    var sorted = parsed.items.slice().sort(function (a, b) { return a.sv.compare(b.sv) || a.sv.compareBuild(b.sv); });
+    var steps = [];
+    for (var i = 0; i + 1 < sorted.length; i++) steps.push(explainPair(sorted[i].sv, sorted[i + 1].sv));
+    return { sorted: sorted, steps: steps, rejected: parsed.rejected };
+  }
+
+  /* ---------- Two ranges ---------- */
+  function two(aText, bText, opts) {
+    opts = opts || {};
+    var A = rangeInfo(aText, opts), B = rangeInfo(bText, opts), out = { A: A, B: B };
+    if (!A || !B) return out;
+    out.intersects = SV.intersects(aText, bText, opts);
+    out.aInB = SV.subset(aText, bText, opts);
+    out.bInA = SV.subset(bText, aText, opts);
+    var pieces = [], ivs = [];
+    A.sets.forEach(function (sa) { B.sets.forEach(function (sb) {
+      var iv = toInterval(sa.concat(sb));
+      if (iv.empty) return;
+      var t = ivText(iv);
+      if (pieces.indexOf(t) === -1) { pieces.push(t); ivs.push(iv); }
+    }); });
+    if (pieces.indexOf('*') !== -1) { pieces = ['*']; }
+    out.combined = pieces.length ? pieces.join(' || ') : null;
+    out.combinedInfo = out.combined ? rangeInfo(out.combined, opts) : null;
+    // look for one real version that satisfies both
+    var cands = ['0.0.0'];
+    function addV(v) {
+      cands.push(V(v));
+      var n = new SV.SemVer(V(v));
+      if (n.prerelease.length) { n.prerelease.push(0); cands.push(n.format()); cands.push(core(v)); }
+      else { n.patch++; cands.push(n.format()); }
+    }
+    ivs.forEach(function (iv) { if (iv.lo) addV(iv.lo.v); if (iv.hi) addV(iv.hi.v); });
+    pieces.forEach(function (p) { try { var m = SV.minVersion(p, opts); if (m) cands.push(V(m)); } catch (e) {} });
+    [A, B].forEach(function (I) { I.sets.forEach(function (s) { s.forEach(function (c) { if (c.semver !== SV.ANY) addV(c.semver); }); }); });
+    out.witness = null;
+    for (var i = 0; i < cands.length; i++) if (A.range.test(cands[i]) && B.range.test(cands[i])) { out.witness = cands[i]; break; }
+    out.preInvolved = preTuples(A.sets).length + preTuples(B.sets).length > 0;
+    return out;
+  }
+
+  /* ---------- Number line ---------- */
+  // rows: [{ label, sets: [[Comparator]] }]. The scale is ordinal: every boundary version gets the next
+  // tick, the left end is the lowest possible version (0.0.0-0) and the right end means "no upper limit".
+  function lineModel(rows, avail) {
+    var bounds = [], seen = {};
+    function addB(v) { if (V(v) === '0.0.0-0' || seen['k' + V(v)]) return; seen['k' + V(v)] = 1; bounds.push(v); }
+    var ivRows = rows.map(function (row) {
+      return row.sets.map(function (s) { var iv = toInterval(s); if (!iv.empty) { if (iv.lo) addB(iv.lo.v); if (iv.hi) addB(iv.hi.v); } return iv; });
+    });
+    bounds.sort(function (a, b) { return a.compare(b); });
+    var n = bounds.length, padL = 26, padR = 46, W = Math.max(padL + padR + (n + 1) * 78, Math.min(avail || 640, 960)), step = (W - padL - padR) / (n + 1);
+    var x0 = padL, xEnd = W - padR, pos = {};
+    var ticks = bounds.map(function (v, i) { var x = Math.round((padL + (i + 1) * step) * 10) / 10; pos['k' + V(v)] = x; return { v: V(v), x: x }; });
+    function X(v) { return V(v) === '0.0.0-0' ? x0 : pos['k' + V(v)]; }
+    var rowH = 44, top = 8, bars = [], outRows = [];
+    ivRows.forEach(function (ivs, ri) {
+      var y = top + ri * rowH + 28, drawn = 0;
+      ivs.forEach(function (iv) {
+        if (iv.empty) return;
+        drawn++;
+        bars.push({ row: ri, y: y, x1: iv.lo ? X(iv.lo.v) : x0, x2: iv.hi ? X(iv.hi.v) : xEnd,
+          lo: iv.lo ? V(iv.lo.v) : null, loInc: iv.lo ? iv.lo.inc : true, hi: iv.hi ? V(iv.hi.v) : null, hiInc: iv.hi ? iv.hi.inc : false, point: iv.point });
+      });
+      outRows.push({ label: rows[ri].label, y: y, empty: drawn === 0, cls: rows[ri].cls || '' });
+    });
+    var axisY = top + rows.length * rowH + 10;
+    return { W: W, H: axisY + 44, x0: x0, xEnd: xEnd, axisY: axisY, ticks: ticks, bars: bars, rows: outRows };
+  }
+
+  /* ---------- package.json ---------- */
+  var BLOCKS = ['dependencies', 'devDependencies', 'peerDependencies', 'optionalDependencies', 'overrides', 'resolutions', 'engines'];
+  function isObj(x) { return x && typeof x === 'object' && !Array.isArray(x); }
+  function checkSpec(spec, block) {
+    var res = { spec: spec, kind: '', label: '', allows: '', notes: [] };
+    function note(text, level) { res.notes.push({ text: text, level: level || '' }); }
+    if (typeof spec !== 'string') { res.kind = 'invalid'; res.label = KIND_LABEL.invalid; res.allows = 'Not a string'; note('A dependency spec must be a string.', 'bad'); return res; }
+    if ((block === 'overrides' || block === 'pnpm.overrides') && spec.charAt(0) === '$') {
+      res.kind = 'ref'; res.label = KIND_LABEL.ref; res.allows = 'Whatever your own ' + spec.slice(1) + ' dependency says'; note('A $name reference copies the spec of that direct dependency.'); return res;
+    }
+    var cls = classify(spec), k = cls.kind, target = cls;
+    res.kind = k; res.label = KIND_LABEL[k] || k;
+    if (k === 'alias') { target = cls.sub; note('Installs ' + cls.subName + ' under this name.'); }
+    var tk = target.kind;
+    if (k === 'workspace') {
+      var rest = cls.rest;
+      res.allows = 'The package from this workspace' + (rest && !/^[*^~]$/.test(rest) ? ', if its version satisfies ' + rest : '');
+      note('workspace: works in pnpm, Yarn and Bun. npm fails with EUNSUPPORTEDPROTOCOL.', '');
+    } else if (tk === 'version') {
+      res.allows = 'Exactly ' + target.version;
+      note('Exact pin: no updates at all, not even patch releases.', '');
+      if (SV.valid(target.raw.trim()) === null) note('Only valid in loose mode. npm accepts it; strict tools reject it. Write it as ' + target.version + '.', 'warn');
+    } else if (tk === 'range') {
+      var info = rangeInfo(target.raw.trim(), { loose: true });
+      res.allows = cap(describeSets(info.sets)); res.normalized = info.normalized;
+      var ivs = info.intervals, t = target.raw.trim();
+      if (ivs.some(function (iv) { return iv.any; })) note('Anything goes: any released version matches, including future majors with breaking changes.', 'warn');
+      else if (ivs.every(function (iv) { return iv.empty; })) note('This range matches nothing, so the install will fail.', 'bad');
+      else if (ivs.some(function (iv) { return !iv.empty && iv.lo && !iv.hi; })) note('No upper limit: future majors match too.', block === 'engines' ? '' : 'warn');
+      if (/\^\s*v?0\.0\.\d+/.test(t)) note('^0.0.x pins a single version.', '');
+      else if (/\^\s*v?0\.[1-9]\d*/.test(t)) note('^0.x only allows patch updates: below 1.0.0 the caret treats the minor as breaking.', '');
+      if (preTuples(info.sets).length) note('Prerelease comparator: prereleases of ' + preTuples(info.sets).join(', ') + ' can be installed.', '');
+      if (SV.validRange(t) === null) note('Only valid in loose mode. npm accepts it; strict tools reject it. Normalized: ' + info.normalized, 'warn');
+    } else if (tk === 'tag') {
+      res.allows = 'Whatever the dist-tag "' + target.raw.trim() + '" points to';
+      note(target.raw.trim() === 'latest' ? 'latest moves with every release, so installs are not repeatable without a lockfile.' : 'A dist-tag moves over time. If you meant a version range, it is not a valid one.', 'warn');
+    } else if (k === 'git') {
+      res.allows = cls.gitRange ? 'The newest git tag matching ' + cls.gitRange : cls.committish ? 'The git ref "' + cls.committish + '"' : 'The default branch, as it is at install time';
+      if (!cls.committish && !cls.gitRange) note('No commit or tag after #, so the result changes whenever the branch moves.', 'warn');
+    } else if (k === 'remote') { res.allows = 'The tarball at that URL'; note('No version resolution: the URL is used as it is.', ''); }
+    else if (k === 'file' || k === 'directory') { res.allows = k === 'file' ? 'A local tarball' : 'A local folder'; note('Only works on machines that have this path.', ''); }
+    else if (k === 'invalid') { res.allows = 'Nothing: npm rejects this spec'; note(cls.error + '.', 'bad'); }
+    else if (k === 'unsupported') { res.allows = 'Nothing in npm'; note('npm does not know the protocol ' + cls.protocol + ' and fails with EUNSUPPORTEDPROTOCOL.', 'bad'); }
+    else { res.allows = 'Resolved by pnpm, Yarn or Bun'; note('The ' + k + ': protocol is not understood by npm.', ''); }
+    return res;
+  }
+  function pkgCheck(text) {
+    var t = String(text).trim(), out = { blocks: [], error: null, total: 0, warn: 0, bad: 0 };
+    if (!t) return out;
+    var fix = function (s) { return s.replace(/,(\s*[}\]])/g, '$1'); };
+    var obj = tryJson(t);
+    if (obj === undefined) obj = tryJson(fix(t));
+    if (obj === undefined) obj = tryJson(fix('{' + t.replace(/,\s*$/, '') + '}'));
+    function addBlock(name, o, prefix) {
+      var b = out.blocks.filter(function (x) { return x.name === name; })[0];
+      if (!b) { b = { name: name, entries: [] }; out.blocks.push(b); }
+      Object.keys(o).forEach(function (key) {
+        var val = o[key], nm = prefix ? (key === '.' ? prefix : prefix + ' > ' + key) : key;
+        if (isObj(val) && /overrides|resolutions/.test(name)) { addBlock(name, val, nm); return; }
+        var e = checkSpec(val, name); e.name = nm; e.block = name; b.entries.push(e);
+      });
+    }
+    if (isObj(obj)) {
+      BLOCKS.forEach(function (f) { if (isObj(obj[f])) addBlock(f, obj[f], ''); });
+      if (isObj(obj.pnpm) && isObj(obj.pnpm.overrides)) addBlock('pnpm.overrides', obj.pnpm.overrides, '');
+      if (!out.blocks.length) {
+        var keys = Object.keys(obj);
+        if (keys.length && !('name' in obj) && !('version' in obj) && !('scripts' in obj) && keys.every(function (k) { return typeof obj[k] === 'string' || isObj(obj[k]); }) && keys.some(function (k) { return typeof obj[k] === 'string'; })) addBlock('pasted block', obj, '');
+        else out.error = 'No dependencies, devDependencies, peerDependencies, optionalDependencies, overrides, resolutions or engines found in this JSON.';
+      }
+    } else {
+      var re = /"((?:[^"\\]|\\.)+)"\s*:\s*"((?:[^"\\]|\\.)*)"/g, m, o = {}, n = 0;
+      while ((m = re.exec(t))) { var k1 = tryJson('"' + m[1] + '"'), v1 = tryJson('"' + m[2] + '"'); if (typeof k1 === 'string' && typeof v1 === 'string') { o[k1] = v1; n++; } }
+      if (n) addBlock('pasted lines', o, ''); else out.error = 'Could not read this as JSON. Paste a package.json or a "name": "range" block.';
+    }
+    // the same package in two blocks, with ranges that cannot both be met
+    var by = {};
+    out.blocks.forEach(function (b) { if (/^(dependencies|devDependencies|peerDependencies|optionalDependencies)$/.test(b.name)) b.entries.forEach(function (e) { (by['k' + e.name] = by['k' + e.name] || []).push(e); }); });
+    Object.keys(by).forEach(function (k) {
+      var list = by[k];
+      for (var i = 0; i < list.length; i++) for (var j = i + 1; j < list.length; j++) {
+        var a = list[i], b = list[j];
+        if ((a.kind === 'range' || a.kind === 'version') && (b.kind === 'range' || b.kind === 'version') && a.spec !== b.spec) {
+          var ok; try { ok = SV.intersects(a.spec, b.spec, { loose: true }); } catch (e) { ok = true; }
+          if (!ok) { a.notes.push({ text: 'Does not overlap with the ' + b.block + ' entry (' + b.spec + '): no version satisfies both.', level: 'bad' }); b.notes.push({ text: 'Does not overlap with the ' + a.block + ' entry (' + a.spec + '): no version satisfies both.', level: 'bad' }); }
+        }
+      }
+    });
+    out.blocks.forEach(function (b) { b.entries.forEach(function (e) {
+      out.total++;
+      if (e.notes.some(function (n) { return n.level === 'bad'; })) out.bad++;
+      else if (e.notes.some(function (n) { return n.level === 'warn'; })) out.warn++;
+    }); });
+    return out;
+  }
+
+  /* ---------- Bump helper ---------- */
+  var RELEASES = ['major', 'minor', 'patch', 'premajor', 'preminor', 'prepatch', 'prerelease', 'release'];
+  function bump(version, preid, opts) {
+    var loose = !!(opts && opts.loose), sv = SV.parse(String(version), { loose: loose }), id = String(preid || '').trim() || undefined;
+    var out = { valid: !!sv, version: sv ? V(sv) : null, rows: [], clean: null, coerce: null, idError: false };
+    if (!sv) {
+      out.clean = SV.clean(String(version), { loose: true });
+      var c = SV.coerce(String(version)); out.coerce = c ? V(c) : null;
+      return out;
+    }
+    var pre = sv.prerelease.length > 0;
+    RELEASES.forEach(function (type) {
+      var result = SV.inc(V(sv), type, { loose: loose }, id), note = '';
+      if (type === 'major') note = pre && sv.minor === 0 && sv.patch === 0 ? 'Already a prerelease of ' + core(sv) + ', so the tag is dropped and the number stays.' : 'Minor and patch reset to 0.';
+      else if (type === 'minor') note = pre && sv.patch === 0 ? 'Already a prerelease of ' + core(sv) + ', so the tag is dropped and the number stays.' : 'Patch resets to 0.';
+      else if (type === 'patch') note = pre ? 'A prerelease of ' + core(sv) + ' becomes ' + core(sv) + ': the patch number does not go up.' : '';
+      else if (type === 'premajor' || type === 'preminor' || type === 'prepatch') note = 'The next ' + type.slice(3) + ', as its first prerelease' + (type === 'prepatch' && pre ? '. The current prerelease tag is dropped first.' : '.');
+      else if (type === 'prerelease') note = !pre ? 'Not a prerelease yet, so the patch goes up first. Same as prepatch.' : id && result && result.indexOf('-' + id) !== -1 && V(sv).indexOf('-' + id + '.') === -1 && V(sv).slice(-id.length - 1) !== '-' + id ? 'The identifier changed, so numbering starts again at 0.' : 'The last numeric identifier goes up by one. If there is none, .0 is added.';
+      else if (type === 'release') note = pre ? 'Drops the prerelease tag.' : 'Not a prerelease, so node-semver throws and inc() returns null.';
+      if (result === null && type !== 'release') { note = 'The identifier is not valid in a prerelease tag, so inc() returns null.'; out.idError = true; }
+      out.rows.push({ type: type, result: result, note: note });
+    });
+    return out;
+  }
+
+  return { classify: classify, KIND_LABEL: KIND_LABEL, toInterval: toInterval, ivText: ivText, describeInterval: describeInterval, describeSets: describeSets,
+    rangeInfo: rangeInfo, explain: explain, parseVersions: parseVersions, match: match, whyText: whyText, compareList: compareList, explainPair: explainPair,
+    two: two, lineModel: lineModel, pkgCheck: pkgCheck, checkSpec: checkSpec, bump: bump, preTuples: preTuples };
+})();
+/* ==== LOGIC END ==== */
+
+/* ---------- Helpers ---------- */
+var $ = function (id) { return document.getElementById(id); };
+function h(tag, props) {
+  var el = document.createElement(tag);
+  if (props) for (var k in props) {
+    var v = props[k];
+    if (v == null || v === false) continue;
+    if (k === 'class') el.className = v;
+    else if (k === 'text') el.textContent = v;
+    else if (k.slice(0, 2) === 'on') el.addEventListener(k.slice(2), v);
+    else el.setAttribute(k, v === true ? '' : v);
+  }
+  for (var i = 2; i < arguments.length; i++) add(el, arguments[i]);
+  return el;
+}
+function add(el, c) {
+  if (c == null || c === false) return;
+  if (Array.isArray(c)) { c.forEach(function (x) { add(el, x); }); return; }
+  el.append(c.nodeType ? c : String(c));
+}
+function code(t) { return h('code', { text: t }); }
+var SVGNS = 'http://www.w3.org/2000/svg';
+function s(tag, attrs) {
+  var el = document.createElementNS(SVGNS, tag);
+  if (attrs) for (var k in attrs) { if (attrs[k] != null && attrs[k] !== false) { if (k === 'text') el.textContent = attrs[k]; else el.setAttribute(k, attrs[k]); } }
+  for (var i = 2; i < arguments.length; i++) { var c = arguments[i]; if (c) el.appendChild(c); }
+  return el;
+}
+function opts() { return { includePrerelease: $('optPre').checked, loose: $('optLoose').checked }; }
+function verdict(cls, title, body) { return h('div', { class: 'verdict ' + (cls || '') }, h('h2', { text: title }), body ? h('p', null, body) : null); }
+function sec(t) { return h('h2', { class: 'sec', text: t }); }
+function notesBox(list) { return h('div', { class: 'notes' }, list.map(function (n) { return h('div', { class: 'note ' + (n.level || '') }, h('b', { text: n.title }), n.body); })); }
+function fact(k, v, d) { return h('div', { class: 'fact' }, h('div', { class: 'k', text: k }), h('div', { class: 'v', text: v }), d ? h('div', { class: 'd', text: d }) : null); }
+function clip(t, n) { t = String(t); return t.length > n ? t.slice(0, n - 1) + '…' : t; }
+
+/* ---------- Number line ---------- */
+function drawLine(rows) {
+  var m = L.lineModel(rows, Math.floor($('out').clientWidth) - 10);
+  var svg = s('svg', { class: 'nl', width: m.W, height: m.H, viewBox: '0 0 ' + m.W + ' ' + m.H, role: 'img', 'aria-label': 'Number line of the allowed versions' });
+  m.ticks.forEach(function (t, i) {
+    var g = s('g', { class: 'tick', 'data-v': t.v, 'data-x': t.x });
+    g.appendChild(s('line', { class: 'guide', x1: t.x, x2: t.x, y1: 6, y2: m.axisY + 4 }));
+    g.appendChild(s('text', { x: t.x, y: m.axisY + 17 + (i % 2) * 13, 'text-anchor': 'middle', text: clip(t.v, 22) }));
+    svg.appendChild(g);
+  });
+  svg.appendChild(s('line', { class: 'axis', x1: m.x0, x2: m.xEnd, y1: m.axisY, y2: m.axisY }));
+  svg.appendChild(s('line', { class: 'axis', x1: m.x0, x2: m.x0, y1: m.axisY - 4, y2: m.axisY + 4 }));
+  svg.appendChild(s('text', { x: m.x0, y: m.axisY + 17, 'text-anchor': 'middle', text: '0' }));
+  svg.appendChild(s('text', { x: m.xEnd, y: m.axisY + 17, 'text-anchor': 'middle', text: 'newer' }));
+  m.rows.forEach(function (r, i) {
+    svg.appendChild(s('text', { class: 'rl', x: m.x0 - 6, y: r.y - 13, text: clip(r.label, 86), 'data-row': i }));
+    if (r.empty) svg.appendChild(s('text', { class: 'none', x: m.x0 - 6, y: r.y + 4, text: 'matches nothing' }));
+  });
+  m.bars.forEach(function (b) {
+    var g = s('g', { class: 'iv ' + (m.rows[b.row].cls || ''), 'data-row': b.row, 'data-x1': b.x1, 'data-x2': b.x2, 'data-lo': b.lo == null ? '' : b.lo, 'data-hi': b.hi == null ? '' : b.hi,
+      'data-lo-inc': b.loInc ? 1 : 0, 'data-hi-inc': b.hiInc ? 1 : 0, 'data-point': b.point || b.x1 === b.x2 ? 1 : 0 });
+    if (b.point || b.x1 === b.x2) { g.appendChild(s('circle', { class: 'dot', cx: b.x1, cy: b.y, r: 5 })); svg.appendChild(g); return; }
+    g.appendChild(s('line', { class: 'bar', x1: b.x1, x2: b.hi == null ? b.x2 - 8 : b.x2, y1: b.y, y2: b.y }));
+    g.appendChild(s('circle', { class: 'dot' + (b.loInc ? '' : ' open'), cx: b.x1, cy: b.y, r: 5 }));
+    if (b.hi == null) g.appendChild(s('polygon', { class: 'arrow', points: (b.x2 + 4) + ',' + b.y + ' ' + (b.x2 - 9) + ',' + (b.y - 7) + ' ' + (b.x2 - 9) + ',' + (b.y + 7) }));
+    else g.appendChild(s('circle', { class: 'dot' + (b.hiInc ? '' : ' open'), cx: b.x2, cy: b.y, r: 5 }));
+    svg.appendChild(g);
+  });
+  return h('div', null, h('div', { class: 'nlwrap', tabindex: '0', role: 'group', 'aria-label': 'Number line, scrolls sideways' }, svg),
+    h('p', { class: 'hint', text: 'Filled dot: that version is included. Hollow dot: excluded. Arrow: no upper limit. The scale is not proportional: each boundary version simply gets the next tick, and a boundary ending in -0 means "before any prerelease of that version".' }));
+}
+
+/* ---------- Explain ---------- */
+function renderExplain(out) {
+  var text = $('eRange').value;
+  if (!text.trim()) { out.append(verdict('', 'Type a range', 'For example ^1.2.3, ~0.2.3, >=1.2.0 <2.0.0 || 3.x, 1.2.3 - 2.3, or pick a sample above.')); return; }
+  var o = opts(), e = L.explain(text, o);
+  var kind = h('p', { class: 'hint' }, 'In a package.json, npm reads this as: ', h('span', { class: 'chip a', text: L.KIND_LABEL[e.cls.kind] || e.cls.kind }));
+  if (e.noRange) { out.append(verdict('', e.noRange.title, e.noRange.body), kind); return; }
+  if (!e.info) {
+    out.append(verdict('bad', 'Not a valid range', 'node-semver returns null for ' + JSON.stringify(e.subject) + (o.loose ? ', even in loose mode.' : '.')), kind);
+    out.append(sec('What might be wrong'), notesBox(e.hints.map(function (t) { return { title: '', body: t }; })));
+  } else {
+    var v = verdict('ok', e.sentence, e.pre);
+    v.append(h('div', { class: 'norm' }, h('span', { text: 'Normalized, as semver.validRange() prints it' }), e.info.normalized));
+    out.append(v, kind);
+    if (e.subjectNote) out.append(notesBox([{ title: 'Only the range part is explained', body: e.subjectNote }]));
+  }
+  if (e.info || e.parts.length > 1) {
+    out.append(sec('How it expands'));
+    var ol = h('ol', { class: 'steps' });
+    e.parts.forEach(function (p, i) {
+      var changes = p.steps.filter(function (st) { return st.from !== st.to; });
+      ol.append(h('li', { class: 'step ' + (p.error ? 'bad' : '') },
+        h('span', { class: 'ic', 'aria-hidden': 'true', text: p.error ? '✕' : String(i + 1) }),
+        h('div', null,
+          e.parts.length > 1 ? h('div', { class: 'ph', text: 'alternative ' + (i + 1) + ' of ' + e.parts.length }) : null,
+          h('div', { class: 'tt', text: p.raw === '' ? '(empty)' : p.raw }),
+          p.error ? h('div', { class: 'dd', text: e.info ? 'Ignored: loose mode skips an alternative it cannot parse, without any error.' : 'This part cannot be parsed, which makes the whole range invalid.' }) : [
+            changes.map(function (st) { return h('div', { class: 'dd' }, code(st.from === '' ? '(empty)' : st.from), ' becomes ', code(st.to === '' ? '* (any version)' : st.to)); }),
+            h('div', { class: 'dd' }, 'Comparators: ', code(p.comps)),
+            h('div', { class: 'dd', text: 'Allows ' + p.text + '.' })
+          ])));
+    });
+    out.append(ol);
+  }
+  if (e.info) {
+    var rows = e.parts.filter(function (p) { return !p.error; }).map(function (p) { return { label: p.comps, sets: [p.set] }; });
+    out.append(sec('On a number line'), drawLine(rows));
+    if (e.notes.length) out.append(sec('Worth knowing'), notesBox(e.notes));
+  }
+}
+
+/* ---------- Which versions match ---------- */
+var matchFilter = 'all', showAll = false;
+var ROW_CAP = 400;
+function renderMatch(out) {
+  var rangeText = $('mRange').value, listText = $('mList').value, o = opts();
+  if (!rangeText.trim()) { out.append(verdict('', 'Type a range and paste some versions', 'Run npm view <pkg> versions --json and paste the output here.')); return; }
+  var r = L.match(listText, rangeText, o);
+  if (!r.info) { out.append(verdict('bad', 'Not a valid range', 'node-semver returns null for ' + JSON.stringify(rangeText) + '.'), notesBox(L.explain(rangeText, o).hints.map(function (t) { return { title: '', body: t }; }))); return; }
+  var n = r.rows.length;
+  if (!n) {
+    out.append(verdict('', 'Paste some versions', 'The range is valid: ' + r.info.normalized));
+  } else if (r.max) {
+    out.append(verdict('ok', 'An install would pick ' + r.max.raw, 'It is the highest of ' + r.yes + ' matching version' + (r.yes === 1 ? '' : 's') + ' out of ' + n + '. npm prefers the version tagged latest when that one is inside the range, so a real install can land lower.'));
+  } else out.append(verdict('bad', 'No version in the list matches', 'None of the ' + n + ' versions satisfies ' + r.info.normalized + '.'));
+  if (n) {
+    var facts = h('div', { class: 'facts' });
+    facts.append(fact('Highest match', r.max ? r.max.raw : 'none'), fact('Lowest match', r.min ? r.min.raw : 'none'), fact('Matching', r.yes + ' of ' + n));
+    if (r.firstFail) facts.append(fact(r.firstFailAbove ? 'First excluded above the pick' : 'Highest excluded version', r.firstFail.raw, r.firstFail.why));
+    out.append(facts);
+  }
+  if (r.parsed.rejected.length) out.append(notesBox([{ title: r.parsed.rejected.length + (r.parsed.rejected.length === 200 ? ' or more' : '') + ' line' + (r.parsed.rejected.length === 1 ? ' was' : 's were') + ' not read as a version', body: r.parsed.rejected.slice(0, 6).join(', ') + (r.parsed.rejected.length > 6 ? ', …' : '') + (o.loose ? '' : '. Loose mode accepts forms such as 1.2.3beta.'), level: 'warn' }]));
+  out.append(sec('The range on a number line'), drawLine(r.info.sets.map(function (set) { return { label: set.map(String).join(' ') || '*', sets: [set] }; })));
+  if (!n) return;
+  out.append(sec('Versions, newest first'));
+  var bar = h('div', { class: 'filter', role: 'group', 'aria-label': 'Filter versions' });
+  [['all', 'All ' + n], ['yes', 'Matching ' + r.yes], ['no', 'Not matching ' + r.no]].forEach(function (f) {
+    bar.append(h('button', { class: 'btn sm', type: 'button', 'aria-pressed': String(matchFilter === f[0]), onclick: function () { matchFilter = f[0]; showAll = false; render(); } }, f[1]));
+  });
+  out.append(bar);
+  var rows = r.rows.filter(function (x) { return matchFilter === 'all' || (matchFilter === 'yes') === x.ok; });
+  var shown = showAll ? rows : rows.slice(0, ROW_CAP), ul = h('ul', { class: 'vlist' });
+  shown.forEach(function (x) {
+    ul.append(h('li', null, h('span', { class: 'ver', text: x.raw }),
+      h('span', { class: 'chip ' + (x.ok ? 'y' : 'n'), text: x === r.max ? 'match, highest' : x.ok ? 'match' : 'no match' }),
+      x.ok ? null : h('span', { class: 'why', text: x.why })));
+  });
+  out.append(ul);
+  if (rows.length > shown.length) out.append(h('p', { class: 'hint' }, 'Showing the first ' + shown.length + ' of ' + rows.length + '. ', h('button', { class: 'btn sm', type: 'button', onclick: function () { showAll = true; render(); } }, 'Show all')));
+}
+
+/* ---------- Compare ---------- */
+function renderCompare(out) {
+  var text = $('cList').value, o = opts();
+  if (!text.trim()) { out.append(verdict('', 'Paste two or more versions', 'They are sorted the way semver.sort() does it, with the reason for each step.')); return; }
+  var r = L.compareList(text, o), n = r.sorted.length;
+  if (!n) out.append(verdict('bad', 'No valid versions found', 'A version is major.minor.patch, with an optional -prerelease and +build.'));
+  else if (n === 1) out.append(verdict('', r.sorted[0].sv.version + ' is a valid version', 'Add another one to compare.'));
+  else if (n === 2) out.append(verdict('ok', r.sorted[0].raw + (r.steps[0].rel === '=' ? ' = ' : ' < ') + r.sorted[1].raw, 'Because ' + r.steps[0].text + '.'));
+  else out.append(verdict('ok', n + ' versions in semver order', 'Lowest ' + r.sorted[0].raw + ', highest ' + r.sorted[n - 1].raw + '.'));
+  if (r.rejected.length) out.append(notesBox([{ title: r.rejected.length + ' line' + (r.rejected.length === 1 ? ' is' : 's are') + ' not a valid version', body: r.rejected.slice(0, 8).join(', ') + (r.rejected.length > 8 ? ', …' : '') + (o.loose ? '' : '. Loose mode accepts forms such as =1.2.3 or 1.2.3beta.'), level: 'warn' }]));
+  if (n < 2) return;
+  out.append(sec('Lowest to highest'));
+  var cap = showAll ? n : Math.min(n, ROW_CAP), ul = h('ol', { class: 'cmp' });
+  for (var i = 0; i < cap; i++) {
+    ul.append(h('li', { class: 'v', text: r.sorted[i].raw }));
+    if (i + 1 < cap) ul.append(h('li', { class: 'r' }, h('b', { text: r.steps[i].rel === '=' ? '= ' : '< ' }), r.steps[i].text));
+  }
+  out.append(ul);
+  if (cap < n) out.append(h('p', { class: 'hint' }, 'Showing the first ' + cap + ' of ' + n + '. ', h('button', { class: 'btn sm', type: 'button', onclick: function () { showAll = true; render(); } }, 'Show all')));
+  out.append(sec('The rules'), notesBox([
+    { title: 'Numbers first', body: 'major, minor and patch are compared as numbers, left to right.' },
+    { title: 'A prerelease sorts before its release', body: '1.0.0-rc.1 < 1.0.0. The identifiers are compared one by one: numbers as numbers (alpha.9 < alpha.10), text as ASCII text, and a number always sorts before text.' },
+    { title: 'Build metadata is ignored', body: '1.0.0+build.1 and 1.0.0+build.2 have the same precedence. semver.sort() only uses the build part as a tie breaker so the order is stable.' }]));
+}
+
+/* ---------- Two ranges ---------- */
+function renderTwo(out) {
+  var a = $('aRange').value, b = $('bRange').value, o = opts();
+  if (!a.trim() || !b.trim()) { out.append(verdict('', 'Type two ranges', 'For example the peerDependencies range of a plugin and the range your app uses.')); return; }
+  var r = L.two(a, b, o);
+  if (!r.A || !r.B) { out.append(verdict('bad', 'Range ' + (!r.A ? 'A' : 'B') + ' is not valid', 'node-semver returns null for ' + JSON.stringify(!r.A ? a : b) + '.'), notesBox(L.explain(!r.A ? a : b, o).hints.map(function (t) { return { title: '', body: t }; }))); return; }
+  var rel = r.aInB && r.bInA ? 'They allow exactly the same versions.' : r.aInB ? 'Every version A allows, B allows too: A is a subset of B.' : r.bInA ? 'Every version B allows, A allows too: B is a subset of A.' : 'Neither range contains the other.';
+  if (r.witness) out.append(verdict('ok', 'They overlap', 'For example ' + r.witness + ' satisfies both. ' + rel));
+  else if (r.intersects) out.append(verdict('warn', 'They touch, but no shared version was found', 'semver.intersects() returns true for these ranges, yet none of the versions on or next to their boundaries passes both. Usually the shared part holds only prereleases that one of the ranges does not accept, or one of the ranges can never match anything.'));
+  else out.append(verdict('bad', 'Conflict: no version satisfies both', 'One side has to change. This is what a peer dependency conflict (ERESOLVE) means.'));
+  var facts = h('div', { class: 'facts' });
+  facts.append(fact('semver.intersects(A, B)', String(r.intersects)), fact('semver.subset(A, B)', String(r.aInB), 'A inside B'), fact('semver.subset(B, A)', String(r.bInA), 'B inside A'),
+    fact('Both at once', r.combinedInfo ? r.combinedInfo.normalized : 'nothing', r.combinedInfo ? L.describeSets(r.combinedInfo.sets) : null));
+  out.append(facts);
+  var rows = [{ label: 'A  ' + r.A.normalized, sets: r.A.sets }, { label: 'B  ' + r.B.normalized, sets: r.B.sets }];
+  rows.push({ label: 'Both  ' + (r.combinedInfo ? r.combinedInfo.normalized : ''), sets: r.combinedInfo ? r.combinedInfo.sets : [], cls: 'row2c' });
+  out.append(sec('On the same number line'), drawLine(rows));
+  var notes = [];
+  if (r.witness && !r.intersects) notes.push({ title: 'semver.intersects() returns false here', body: 'The version above still passes semver.satisfies() for both ranges.', level: 'warn' });
+  if (r.preInvolved && !o.includePrerelease) notes.push({ title: 'Prereleases are special', body: 'A prerelease only matches a range that names a prerelease of the same major.minor.patch. The combined range above is computed from the bounds, so check a concrete prerelease version in "Which versions match" before relying on it.' });
+  notes.push({ title: 'How the overlap is computed', body: 'Every alternative of A is combined with every alternative of B: the higher lower bound and the lower upper bound win. Pairs with nothing left are dropped.' });
+  out.append(sec('Worth knowing'), notesBox(notes));
+}
+
+/* ---------- package.json ---------- */
+function renderPkg(out) {
+  var text = $('pkg').value;
+  if (!text.trim()) { out.append(verdict('', 'Paste a package.json', 'Or only its dependencies, peerDependencies or overrides block. Specs are read the way npm reads them (loose mode).')); return; }
+  var r = L.pkgCheck(text);
+  if (r.error) { out.append(verdict('bad', 'Nothing to check', r.error)); return; }
+  out.append(verdict(r.bad ? 'bad' : r.warn ? 'warn' : 'ok', r.total + ' spec' + (r.total === 1 ? '' : 's') + ' checked',
+    (r.bad ? r.bad + ' will not work. ' : '') + (r.warn ? r.warn + ' deserve a second look. ' : '') + (!r.bad && !r.warn ? 'Nothing unusual found.' : '')));
+  r.blocks.forEach(function (b) {
+    out.append(h('h2', { class: 'blk', text: b.name + ' (' + b.entries.length + ')' }));
+    var tbl = h('div', { class: 'tbl', role: 'table', 'aria-label': b.name });
+    tbl.append(h('div', { class: 'trow head', role: 'row' }, h('div', { role: 'columnheader', text: 'Package' }), h('div', { role: 'columnheader', text: 'Spec' }), h('div', { role: 'columnheader', text: 'Kind' }), h('div', { role: 'columnheader', text: 'What it allows' })));
+    b.entries.forEach(function (e) {
+      var lvl = e.notes.some(function (n) { return n.level === 'bad'; }) ? 'n' : e.notes.some(function (n) { return n.level === 'warn'; }) ? 'w' : 'a';
+      tbl.append(h('div', { class: 'trow', role: 'row' },
+        h('div', { class: 'nm', role: 'cell', text: e.name }),
+        h('div', { class: 'sp', role: 'cell', text: typeof e.spec === 'string' ? (e.spec === '' ? '""' : e.spec) : JSON.stringify(e.spec) }),
+        h('div', { role: 'cell' }, h('span', { class: 'chip ' + lvl, text: e.label })),
+        h('div', { class: 'c4', role: 'cell' }, h('div', { text: e.allows }), e.normalized ? h('div', { class: 'al' }, code(e.normalized)) : null,
+          e.notes.length ? h('ul', null, e.notes.map(function (n) { return h('li', { class: n.level, text: n.text }); })) : null)));
+    });
+    out.append(tbl);
+  });
+}
+
+/* ---------- Bump ---------- */
+function renderBump(out) {
+  var v = $('bVer').value, o = opts();
+  if (!v.trim()) { out.append(verdict('', 'Type a version', 'See what semver.inc() returns for every release type, the way npm version computes it.')); return; }
+  var r = L.bump(v, $('bPre').value, o);
+  if (!r.valid) {
+    out.append(verdict('bad', 'Not a valid version', (r.clean ? 'semver.clean() reads it as ' + r.clean + '. ' : '') + (r.coerce ? 'semver.coerce() would turn it into ' + r.coerce + '.' : 'A version is major.minor.patch, with an optional -prerelease and +build.')));
+    return;
+  }
+  out.append(verdict('ok', 'From ' + r.version, 'Results of semver.inc(' + JSON.stringify(r.version) + ', type' + ($('bPre').value.trim() ? ', ' + JSON.stringify($('bPre').value.trim()) : '') + '). Build metadata is dropped.'));
+  var tbl = h('div', { class: 'tbl', role: 'table', 'aria-label': 'Increments', style: 'margin-top:14px' });
+  r.rows.forEach(function (x) {
+    tbl.append(h('div', { class: 'trow', role: 'row', style: 'grid-template-columns:minmax(0,110px) minmax(0,1fr) minmax(0,2.2fr)' },
+      h('div', { role: 'cell', text: x.type }), h('div', { class: 'nm', role: 'cell', text: x.result === null ? 'null' : x.result }), h('div', { class: 'al c4', role: 'cell', text: x.note })));
+  });
+  out.append(tbl);
+}
+
+/* ---------- Samples ---------- */
+var LIST_A = '["1.8.2","1.9.0","2.0.0-rc.1","2.0.0","2.0.4","2.1.0","2.1.3","2.2.0-beta.1","2.2.0-beta.2","2.2.0","2.3.1","3.0.0-alpha.1","3.0.0","3.1.0"]';
+var SAMPLES = {
+  'Explain a range': [
+    ['^1.2.3: the default caret', 'explain', { eRange: '^1.2.3' }],
+    ['^0.2.3: narrower than it looks', 'explain', { eRange: '^0.2.3' }],
+    ['^0.0.3: a pin in disguise', 'explain', { eRange: '^0.0.3' }],
+    ['~1.2 and a bare 1.2', 'explain', { eRange: '~1.2 || 1.2' }],
+    ['>=1.2.0 <2.0.0 || 3.x: AND and OR', 'explain', { eRange: '>=1.2.0 <2.0.0 || 3.x' }],
+    ['1.2.3 - 2.3: hyphen range', 'explain', { eRange: '1.2.3 - 2.3' }],
+    ['>=1.0.0-beta.2: prerelease comparator', 'explain', { eRange: '>=1.0.0-beta.2' }],
+    ['workspace:^', 'explain', { eRange: 'workspace:^' }],
+    ['npm:example-lib@^1: an alias', 'explain', { eRange: 'npm:example-lib@^1' }]
+  ],
+  'Which versions match': [
+    ['^2.1.0 against a release list', 'match', { mRange: '^2.1.0', mList: LIST_A }],
+    ['~2.0.0 with prereleases in the list', 'match', { mRange: '~2.0.0', mList: LIST_A.replace(/[[\]"]/g, '').split(',').join('\n') }],
+    ['>=2.2.0-beta.1 <3: prereleases that do match', 'match', { mRange: '>=2.2.0-beta.1 <3', mList: LIST_A }]
+  ],
+  'Compare versions': [
+    ['Prerelease ordering', 'compare', { cList: '1.0.0\n1.0.0-rc.1\n1.0.0-alpha.10\n1.0.0-alpha.9\n1.0.0-alpha\n1.0.0-alpha.beta\n1.0.0-beta.2\n1.0.0-beta.11\n1.0.0-alpha.1' }],
+    ['Build metadata', 'compare', { cList: '1.4.0+build.7\n1.4.0+build.12\n1.4.0\n1.4.1\n1.10.0\n1.9.0' }]
+  ],
+  'Two ranges': [
+    ['A peer range and an app range that agree', 'two', { aRange: '^17.0.0 || ^18.0.0', bRange: '>=18.2.0 <19' }],
+    ['A peer dependency conflict', 'two', { aRange: '^4.1.0', bRange: '^5.0.0' }],
+    ['One inside the other', 'two', { aRange: '~1.2.3', bRange: '^1.0.0' }]
+  ],
+  'package.json check': [
+    ['A package.json with a bit of everything', 'pkg', { pkg: JSON.stringify({ name: 'example-app', version: '1.0.0',
+      dependencies: { 'example-ui': '^18.2.0', 'example-router': '~6.4', 'tiny-utils': '^0.3.1', 'date-helpers': '2.29.3', 'left-lib': '*', 'old-parser': '>=1.0.0', 'pinned-zero': '^0.0.7', 'acme-sdk': 'latest', 'forked-lib': 'github:example-org/forked-lib', 'local-kit': 'file:../local-kit', '@acme/core': 'workspace:^', 'renamed-lib': 'npm:example-lib@^2.1.0', 'typo-lib': '^1.2.3.4' },
+      peerDependencies: { 'example-ui': '^17.0.0 || ^18.0.0' },
+      devDependencies: { 'example-test': '^3.0.0-beta.4', 'build-tool': '5.x' },
+      overrides: { 'deep-dep': '1.2.3', 'example-router': { 'path-tool': '^2.0.0' } },
+      engines: { node: '>=20' } }, null, 2) }]
+  ],
+  'Bump helper': [
+    ['1.4.2', 'bump', { bVer: '1.4.2', bPre: '' }],
+    ['2.0.0-rc.1 with identifier beta', 'bump', { bVer: '2.0.0-rc.1', bPre: 'beta' }]
+  ]
+};
+var FLAT = [];
+Object.keys(SAMPLES).forEach(function (g) {
+  var og = h('optgroup', { label: g });
+  SAMPLES[g].forEach(function (smp) { og.append(h('option', { value: String(FLAT.length), text: smp[0] })); FLAT.push(smp); });
+  $('sample').append(og);
+});
+
+/* ---------- Wire up ---------- */
+var MODES = ['explain', 'match', 'compare', 'two', 'pkg', 'bump'];
+var FIELDS = { explain: ['eRange'], match: ['mRange', 'mList'], compare: ['cList'], two: ['aRange', 'bRange'], pkg: ['pkg'], bump: ['bVer', 'bPre'] };
+var RENDER = { explain: renderExplain, match: renderMatch, compare: renderCompare, two: renderTwo, pkg: renderPkg, bump: renderBump };
+var mode = 'explain';
+function render() {
+  var out = $('out'); out.textContent = '';
+  try { RENDER[mode](out); }
+  catch (e) { out.textContent = ''; out.append(verdict('bad', 'Something went wrong', String(e && e.message || e))); if (window.__onRenderError) window.__onRenderError(e); }
+}
+function setMode(m, focus) {
+  mode = m; showAll = false;
+  MODES.forEach(function (x) {
+    var tab = $('tab-' + x), on = x === m;
+    tab.setAttribute('aria-selected', String(on)); tab.tabIndex = on ? 0 : -1;
+    $('p-' + x).hidden = !on;
+    if (on && focus) tab.focus();
+  });
+  $('opts').hidden = m === 'pkg';
+  $('optPre').parentNode.hidden = m === 'compare' || m === 'bump';
+  render();
+}
+$('tabs').addEventListener('click', function (e) { var b = e.target.closest('button[data-mode]'); if (b) setMode(b.dataset.mode); });
+$('tabs').addEventListener('keydown', function (e) {
+  var i = MODES.indexOf(mode);
+  if (e.key === 'ArrowRight') i = (i + 1) % MODES.length;
+  else if (e.key === 'ArrowLeft') i = (i + MODES.length - 1) % MODES.length;
+  else if (e.key === 'Home') i = 0;
+  else if (e.key === 'End') i = MODES.length - 1;
+  else return;
+  e.preventDefault(); setMode(MODES[i], true);
+});
+var root = document.documentElement, themeBtn = $('theme');
+function curTheme() { return root.dataset.theme || (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'); }
+function themeLabel() { themeBtn.setAttribute('aria-label', curTheme() === 'dark' ? 'Switch to light theme' : 'Switch to dark theme'); }
+themeLabel();
+themeBtn.addEventListener('click', function () {
+  var n = curTheme() === 'dark' ? 'light' : 'dark'; root.dataset.theme = n;
+  try { localStorage.setItem('semver-range-checker:theme', n); } catch (e) {}
+  themeLabel();
+});
+var timer;
+Object.keys(FIELDS).forEach(function (m) { FIELDS[m].forEach(function (id) { $(id).addEventListener('input', function () { clearTimeout(timer); showAll = false; timer = setTimeout(render, 120); }); }); });
+['optPre', 'optLoose'].forEach(function (id) { $(id).addEventListener('change', render); });
+$('sample').addEventListener('change', function (e) {
+  var smp = FLAT[+e.target.value];
+  if (e.target.value === '' || !smp) return;
+  Object.keys(smp[2]).forEach(function (id) { $(id).value = smp[2][id]; });
+  matchFilter = 'all';
+  setMode(smp[1]);
+});
+$('reset').addEventListener('click', function () {
+  FIELDS[mode].forEach(function (id) { $(id).value = ''; });
+  $('sample').value = ''; matchFilter = 'all'; showAll = false;
+  render(); $(FIELDS[mode][0]).focus();
+});
+setMode('explain');
+window.__semverTool = { SV: SV, L: L, setMode: setMode, render: render, samples: FLAT };
+})();
+</script>
+</body>
+</html>
